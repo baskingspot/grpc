@@ -1,26 +1,49 @@
 const std = @import("std");
 
+/// The libcrypto family `baskingspot/tls` builds against. The names are tls's
+/// and http's own `-Dcrypto` values: `auto` follows the libcrypto headers the
+/// build can see, `native` is pure Zig with no libcrypto.
+const CryptoBackend = enum { auto, native, openssl, @"aws-lc", boringssl };
+
 pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
     const expose_tls = b.option(bool, "tls", "Enable grpc_tls and its TLS dependencies") orelse
         (b.pkg_hash.len == 0);
+    // tls v0.5 changed its default backend from `auto` to `native`, and native
+    // signs neither RSA nor encrypted PEM. A TLS build keeps the backend it had
+    // before that bump, so credentials the conformance runner supplies load as
+    // they always did. `-Dcrypto=native` opts out of libcrypto entirely.
+    const crypto_backend = b.option(
+        CryptoBackend,
+        "crypto",
+        "TLS crypto backend: auto (default) follows the libcrypto headers; " ++
+            "native needs no libcrypto but cannot sign RSA",
+    ) orelse .auto;
 
-    const http_dep = b.dependency("http", .{
-        .target = target,
-        .optimize = optimize,
-        .tls = expose_tls,
-    });
+    // The same backend reaches http and grpc's own tls import, so the graph
+    // holds one tls package and `http.tls` and `grpc_tls` share its types. The
+    // core build passes neither: a consumer that does not opt into TLS gets
+    // http's default, with no libcrypto in its configure path.
+    const http_dep = if (expose_tls)
+        b.dependency("http", .{
+            .target = target,
+            .optimize = optimize,
+            .crypto = crypto_backend,
+        })
+    else
+        b.dependency("http", .{ .target = target, .optimize = optimize });
     const stdx_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const tls_dep = if (expose_tls) (b.dependencyLazy("tls", .{
         .target = target,
         .optimize = optimize,
+        .crypto = crypto_backend,
     }) catch null) else null;
 
-    // Core consumers configure only HTTP, TLS, and compress. TLS and the
-    // developer graph are separate opt-ins, so neither enters a plain
-    // consumer's fetch path; compress is required: the gRPC compression
-    // registry is wire format and ships with the library.
+    // Core consumers configure HTTP and compress. http's fold carries tls in
+    // its graph, but that package's default links no crypto, so the core
+    // module still does not. `grpc_tls` is a separate opt-in; compress is
+    // required: the gRPC compression registry is wire format.
     const compress_dep = b.dependency("compress", .{
         .target = target,
         .optimize = optimize,
@@ -37,7 +60,7 @@ pub fn build(b: *std.Build) void {
     });
 
     // The module appears once the tls package is fetched: the first configure
-    // pass returns null and the build runner fetches it. `http_tls` already
+    // pass returns null and the build runner fetches it. `http.tls` already
     // carries the same package for every consumer of this module.
     const tls_mod: ?*std.Build.Module = if (expose_tls) tls: {
         const dep = tls_dep orelse break :tls null;
@@ -48,7 +71,6 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "grpc", .module = mod },
                 .{ .name = "http", .module = http_dep.module("http") },
-                .{ .name = "http_tls", .module = http_dep.module("http_tls") },
                 .{ .name = "tls", .module = dep.module("tls") },
                 .{ .name = "tls_std", .module = dep.module("tls_std") },
                 .{ .name = "stdx", .module = stdx_dep.module("stdx") },
@@ -249,7 +271,6 @@ pub fn build(b: *std.Build) void {
         const bench_http = b.dependency("http", .{
             .target = target,
             .optimize = bench_optimize,
-            .tls = false,
         });
         const bench_mod = b.addModule("grpc-bench", .{
             .root_source_file = b.path("src/root.zig"),
@@ -282,7 +303,6 @@ pub fn build(b: *std.Build) void {
     const integration_http = b.dependency("http", .{
         .target = target,
         .optimize = integration_optimize,
-        .tls = false,
     });
     const integration_stdx = b.dependency("stdx", .{
         .target = target,

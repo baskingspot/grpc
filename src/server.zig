@@ -144,7 +144,7 @@ pub const Options = struct {
 };
 
 /// What a caller that owns its own transport loop hands to http's engines. The
-/// TLS readiness engines in `http_tls` take an engine handler, so a TLS gRPC
+/// TLS readiness engines in `http.tls` take an engine handler, so a TLS gRPC
 /// server is this adapter plus their loop; `serve` below is the plaintext one.
 ///
 /// The adapter holds no allocation of its own: keep it in the server's state and

@@ -2,7 +2,7 @@
 //!
 //! The core `grpc` module links no crypto: `message`, `status`, and `Call` carry
 //! bytes and know nothing about a socket. This module is the opt-in half. It
-//! names `http_tls`, which names `tls`.
+//! names `http.tls`, which names `tls`.
 //!
 //! The TLS integration owns records, the handshake, and read deadlines.
 //! HTTP enforces ALPN. gRPC reports call expiry as DEADLINE_EXCEEDED.
@@ -20,7 +20,9 @@ const builtin = @import("builtin");
 const grpc = @import("grpc");
 const http = @import("http");
 const h2_engine = http.h2.engine;
-const http_tls = @import("http_tls");
+/// The TLS engines are `http.tls` since the fold; the local name keeps the
+/// rest of this file reading as it did under the separate module.
+const http_tls = http.tls;
 /// `trust`, `host_name`, `now_sec`, and `alpn`. PEM bytes or a trust store the
 /// caller holds, and the clock the caller supplies.
 pub const Options = http_tls.client.Connection.Options;

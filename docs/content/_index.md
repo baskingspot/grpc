@@ -51,9 +51,14 @@ const grpc = b.dependency("grpc", .{
 exe.root_module.addImport("grpc_tls", grpc.module("grpc_tls"));
 ```
 
-A core-only consumer fetches `http` and `stdx`, and nothing that links
-crypto. `zig build test -Dtls=false` runs the core tests without the TLS
-module.
+A TLS build selects tls's `auto` crypto backend, so it needs libcrypto
+headers and can load the RSA credentials a caller supplies. Pass
+`.crypto = .native` for a libcrypto-free build; native signs ECDSA and
+Ed25519, not RSA. A consumer that also depends on `tls` to build its own
+signer must pass the same `crypto` value there, so both resolve one tls
+package. A core-only consumer fetches `http` and `stdx`, and nothing that
+links crypto. `zig build test -Dtls=false` runs the core tests
+without the TLS module.
 
 grpc builds with Zig 0.17.1.
 
@@ -228,7 +233,9 @@ status. `deinit` releases the call, not the client or the socket it borrows.
 # TLS
 
 `grpc_tls` is the opt-in module; the core links no crypto. Build with
-`.tls = true` and import `grpc_tls`.
+`.tls = true` and import `grpc_tls`. The build selects tls's `auto` crypto
+backend by default, as the previous tls pin did; `.crypto = .native` builds
+without libcrypto and without RSA signing.
 
 `grpc_tls.Connection` completes the handshake and presents a `grpc.Client`
 over the plaintext side. `grpc_tls.serve` and `grpc_tls.serveStreaming`
