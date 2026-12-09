@@ -5,6 +5,23 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `grpc_tls` follows `http` into its folded TLS module: the `http` pin is the
+  commit that exposes `http.tls`, and the `tls` pin is v0.6.1. The separate
+  `http_tls` import is gone.
+- `grpc_tls` builds `baskingspot/tls` with the `auto` crypto backend by
+  default, as tls v0.4.5 did, and takes a `-Dcrypto` option (`auto`, `native`,
+  `openssl`, `aws-lc`, `boringssl`). `-Dcrypto=native` needs no libcrypto but
+  cannot sign RSA.
+
+### Fixed
+
+- The conformance TLS server signs with the credentials the runner supplies
+  again. tls v0.5 made `native` its default backend, and native rejects the
+  runner's RSA key with `error.RsaUnsupported`, so the server exited before it
+  reported an address and every TLS server-mode case failed.
+
 ## [0.3.3] - 2026-11-23
 
 ### Fixed
