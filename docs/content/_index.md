@@ -54,8 +54,10 @@ exe.root_module.addImport("grpc_tls", grpc.module("grpc_tls"));
 A TLS build selects tls's `auto` crypto backend, so it needs libcrypto
 headers and can load the RSA credentials a caller supplies. Pass
 `.crypto = .native` for a libcrypto-free build; native signs ECDSA and
-Ed25519, not RSA. A core-only consumer fetches `http` and `stdx`, and
-nothing that links crypto. `zig build test -Dtls=false` runs the core tests
+Ed25519, not RSA. A consumer that also depends on `tls` to build its own
+signer must pass the same `crypto` value there, so both resolve one tls
+package. A core-only consumer fetches `http` and `stdx`, and nothing that
+links crypto. `zig build test -Dtls=false` runs the core tests
 without the TLS module.
 
 grpc builds with Zig 0.17.1.
