@@ -245,7 +245,7 @@ pub fn build(b: *std.Build) void {
 
     if (b.lazyImport(@This(), "testingx")) |testingx| {
         const dep = testingx_dep orelse unreachable;
-        const bench_optimize: std.builtin.OptimizeMode = .ReleaseFast;
+        const bench_optimize: std.builtin.OptimizeMode = .fast;
         const bench_http = b.dependency("http", .{
             .target = target,
             .optimize = bench_optimize,
@@ -278,7 +278,7 @@ pub fn build(b: *std.Build) void {
     // suite, the grpc module instance is built in fast mode whatever
     // -Doptimize says: the race compares shipped code, and the root module
     // alone cannot carry the library's optimize mode.
-    const integration_optimize: std.builtin.OptimizeMode = .ReleaseFast;
+    const integration_optimize: std.builtin.OptimizeMode = .fast;
     const integration_http = b.dependency("http", .{
         .target = target,
         .optimize = integration_optimize,
