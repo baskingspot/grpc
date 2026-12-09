@@ -65,5 +65,7 @@ name for TLS because the TLS verifier supports DNS names, not IP SANs.
 
 In server mode, the runner supplies PEM credentials through `ServerCompatRequest`.
 The harness decodes the chain with `tls.CertificateChain.fromPem` and loads its
-signer with `tls.signature.PrivateKey.fromPemAuto`. The server recipes do not
+signer with `tls.signature.PrivateKey.fromPemAuto`. The conformance build uses
+tls's `auto` crypto backend so that key loads; a `-Dcrypto=native` build rejects
+the runner's RSA key with `error.RsaUnsupported`. The server recipes do not
 accept `--cert` or `--key` because the runner reserves those flags for client mode.
