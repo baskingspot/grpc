@@ -133,7 +133,7 @@ demo-etcd:
 example:
     zig build example
 
-[doc("Benchmarks (ReleaseFast by default); args pass to the binary: just bench --benchtime=250ms --filter=Frame")]
+[doc("Benchmarks (fast by default); args pass to the binary: just bench --benchtime=250ms --filter=Frame")]
 [group("bench")]
 bench *ARGS:
     zig build bench -- {{ ARGS }}

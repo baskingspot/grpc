@@ -275,7 +275,7 @@ pub fn build(b: *std.Build) void {
     // The Zig arm of the local integration race (bench/integration/): a
     // `bench.v1.Bench/Unary` server answering with a constant reply, driven
     // against grpc-go and tonic by `just bench-integration`. Like the bench
-    // suite, the grpc module instance is built ReleaseFast whatever
+    // suite, the grpc module instance is built in fast mode whatever
     // -Doptimize says: the race compares shipped code, and the root module
     // alone cannot carry the library's optimize mode.
     const integration_optimize: std.builtin.OptimizeMode = .ReleaseFast;

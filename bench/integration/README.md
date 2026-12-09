@@ -112,7 +112,7 @@ ends. `driver.py` carries these as comments where they bite.
 ## Files
 
 - `bench.proto` — the one service every arm serves and ghz drives.
-- `zig/` — our arm; built by `zig build bench-integration-serve` (ReleaseFast
+- `zig/` — our arm; built by `zig build bench-integration-serve` (fast
   fixed, like the micro bench suite). `zig/serve_evented.zig` is the same
   server on zio's evented `Io` (github.com/lalinsky/zio, a lazy dependency),
   built by `zig build bench-integration-serve-evented` and raced as the
