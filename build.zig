@@ -9,7 +9,6 @@ pub fn build(b: *std.Build) void {
     const http_dep = b.dependency("http", .{
         .target = target,
         .optimize = optimize,
-        .tls = expose_tls,
     });
     const stdx_dep = b.dependency("stdx", .{ .target = target, .optimize = optimize });
     const tls_dep = if (expose_tls) (b.dependencyLazy("tls", .{
@@ -37,7 +36,7 @@ pub fn build(b: *std.Build) void {
     });
 
     // The module appears once the tls package is fetched: the first configure
-    // pass returns null and the build runner fetches it. `http_tls` already
+    // pass returns null and the build runner fetches it. `http.tls` already
     // carries the same package for every consumer of this module.
     const tls_mod: ?*std.Build.Module = if (expose_tls) tls: {
         const dep = tls_dep orelse break :tls null;
@@ -48,7 +47,6 @@ pub fn build(b: *std.Build) void {
             .imports = &.{
                 .{ .name = "grpc", .module = mod },
                 .{ .name = "http", .module = http_dep.module("http") },
-                .{ .name = "http_tls", .module = http_dep.module("http_tls") },
                 .{ .name = "tls", .module = dep.module("tls") },
                 .{ .name = "tls_std", .module = dep.module("tls_std") },
                 .{ .name = "stdx", .module = stdx_dep.module("stdx") },
@@ -249,7 +247,6 @@ pub fn build(b: *std.Build) void {
         const bench_http = b.dependency("http", .{
             .target = target,
             .optimize = bench_optimize,
-            .tls = false,
         });
         const bench_mod = b.addModule("grpc-bench", .{
             .root_source_file = b.path("src/root.zig"),
@@ -282,7 +279,6 @@ pub fn build(b: *std.Build) void {
     const integration_http = b.dependency("http", .{
         .target = target,
         .optimize = integration_optimize,
-        .tls = false,
     });
     const integration_stdx = b.dependency("stdx", .{
         .target = target,
