@@ -4,7 +4,7 @@ Working notes for AI coding agents in baskingspot/grpc.
 
 ## What this is
 
-gRPC in Zig: message framing, status codes, and calls over HTTP/2, with no code generation. It is incubating: unstable, with no promises about its API.
+gRPC in Zig: message framing, status codes, and calls over HTTP/2, with no code generation. v0.1.0 is the first tag; the public API moves with semver.
 
 ## Environment
 
