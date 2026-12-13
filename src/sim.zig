@@ -104,6 +104,7 @@ pub const Pair = struct {
 };
 
 /// What a test server answers with.
+// ast-grep-ignore: public-struct-field-default -- test reply: each test sets only its fields
 pub const Reply = struct {
     /// Framed response messages.
     body: []const u8 = &.{},
@@ -121,10 +122,19 @@ pub const Reply = struct {
 
 /// What a test server saw.
 pub const Received = struct {
-    body: [512]u8 = undefined,
-    body_len: usize = 0,
-    target: [128]u8 = undefined,
-    target_len: usize = 0,
+    body: [512]u8,
+    body_len: usize,
+    target: [128]u8,
+    target_len: usize,
+
+    pub fn empty() Received {
+        return .{
+            .body = undefined,
+            .body_len = 0,
+            .target = undefined,
+            .target_len = 0,
+        };
+    }
 
     pub fn bodyBytes(self: *const Received) []const u8 {
         return self.body[0..self.body_len];
@@ -149,8 +159,24 @@ pub const Server = struct {
     listener: *Io.net.Server,
     allocator: Allocator,
     reply: Reply,
-    received: Received = .{},
-    result: ?anyerror = null,
+    received: Received,
+    result: ?anyerror,
+
+    pub fn init(
+        allocator: Allocator,
+        io: Io,
+        listener: *Io.net.Server,
+        reply: Reply,
+    ) Server {
+        return .{
+            .io = io,
+            .listener = listener,
+            .allocator = allocator,
+            .reply = reply,
+            .received = .empty(),
+            .result = null,
+        };
+    }
 
     pub fn run(self: *Server) void {
         const stream = self.listener.accept(self.io) catch |err| {

@@ -13,6 +13,7 @@ const Io = std.Io;
 const assert = std.debug.assert;
 const mem = std.mem;
 const testing = std.testing;
+const print = std.debug.print;
 const Allocator = mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
 const builtin = @import("builtin");
@@ -27,6 +28,7 @@ const client_mod = @import("client.zig");
 const message = @import("message.zig");
 pub const Stream = @import("server/Stream.zig");
 const status = @import("status.zig");
+const Status = status.Status;
 const compression = @import("compression.zig");
 const timeout = @import("timeout.zig");
 
@@ -74,7 +76,7 @@ pub const Request = struct {
     /// When the client's `grpc-timeout` runs out, read once as the request
     /// arrived, on the awake clock. `.none` when the field is absent or
     /// malformed. A handler cannot be interrupted by it: check `expired`.
-    deadline: time.OptionalTimestamp = .none,
+    deadline: time.OptionalTimestamp,
     /// Per-stream storage that lives until the response is complete. Allocate
     /// the response message here: the server reads it after the handler
     /// returns, so a handler's stack buffer would already be gone.
@@ -99,16 +101,27 @@ pub const Response = struct {
     /// Every response message, in wire order. They must outlive the handler
     /// call, so allocate from `Request.arena` or point at static bytes. The
     /// server adds each length prefix and sends them in one body.
-    messages: []const []const u8 = &.{},
-    status: status.Status = .{ .code = .ok },
+    messages: []const []const u8,
+    status: Status,
     /// Header fields to send before the body. Borrowed until the response is
     /// complete.
-    headers: []const http.Header = &.{},
+    headers: []const http.Header,
     /// Trailing fields to add beside `grpc-status`. Borrowed the same way.
-    metadata: []const http.Header = &.{},
+    metadata: []const http.Header,
     /// A serialized `google.rpc.Status` for `grpc-status-details-bin`. The
     /// server base64-encodes it; an empty value sends no such trailer.
-    details: []const u8 = &.{},
+    details: []const u8,
+
+    /// The response with every optional part empty and status OK.
+    pub fn empty() Response {
+        return .{
+            .messages = &.{},
+            .status = .init(.ok),
+            .headers = &.{},
+            .metadata = &.{},
+            .details = &.{},
+        };
+    }
 };
 
 /// What the server calls for each request.
@@ -130,6 +143,7 @@ pub const Handler = struct {
     }
 };
 
+// ast-grep-ignore: public-struct-field-default -- options bag: serve sets only the limits it needs
 pub const Options = struct {
     allocator: Allocator,
     /// The largest request body the engine buffers. A longer request is refused
@@ -161,10 +175,13 @@ pub const Adapter = struct {
     },
     /// The per-message plaintext bound from `Options`. `dispatch` decodes
     /// compressed request messages against it.
-    message_limit: u32 = message.default_limit,
+    message_limit: u32,
 
     pub fn init(io: Io, handler_value: Handler) Adapter {
-        return .{ .handler = .{ .buffered = .{ .io = io, .handler = handler_value } } };
+        return .{
+            .handler = .{ .buffered = .{ .io = io, .handler = handler_value } },
+            .message_limit = message.default_limit,
+        };
     }
 
     /// `init` with the server's per-message plaintext bound.
@@ -176,7 +193,10 @@ pub const Adapter = struct {
     }
 
     pub fn initStreaming(io: Io, handler_value: StreamingHandler) Adapter {
-        return .{ .handler = .{ .streaming = .{ .io = io, .handler = handler_value } } };
+        return .{
+            .handler = .{ .streaming = .{ .io = io, .handler = handler_value } },
+            .message_limit = message.default_limit,
+        };
     }
 
     /// `initStreaming` with the server's per-message plaintext bound.
@@ -251,7 +271,7 @@ pub const Adapter = struct {
         // the buffered path gives, so a peer cannot tell which shape served
         // the call. `UnsupportedEncoding` carries the accept list, which is
         // the peer's way to retry with something this server can read.
-        var outcome: status.Status = .{ .code = .internal, .message = @errorName(err) };
+        var outcome: Status = .{ .code = .internal, .message = @errorName(err) };
         var metadata: []const http.Header = &.{};
         switch (err) {
             error.TooLarge => outcome = .{
@@ -304,16 +324,16 @@ pub const Adapter = struct {
 /// The fixed answers for a request this server cannot route.
 pub const Errors = struct {
     /// The request had no `content-type: application/grpc...`.
-    pub const unsupported_media_type: status.Status = .{
+    pub const unsupported_media_type: Status = .{
         .code = .internal,
         .message = "content-type is not application/grpc",
     };
     /// The body was not exactly one framed message.
-    pub const not_unary: status.Status = .{
+    pub const not_unary: Status = .{
         .code = .internal,
         .message = "this server answers one message per call",
     };
-    pub const malformed: status.Status = .{
+    pub const malformed: Status = .{
         .code = .internal,
         .message = "malformed request message",
     };
@@ -352,7 +372,7 @@ pub const ReadinessOptions = struct {
 pub const ReadinessServer = struct {
     adapter: Adapter,
     inner: Backend.Server,
-    listening: bool = false,
+    listening: bool,
 
     pub fn init(
         self: *ReadinessServer,
@@ -395,6 +415,7 @@ pub const ReadinessServer = struct {
         adapter: Adapter,
         options: ReadinessOptions,
     ) !void {
+        self.listening = false;
         self.adapter = adapter;
         self.inner = try .init(io, bind, self.adapter.engine(), .{
             .allocator = options.allocator,
@@ -616,7 +637,9 @@ fn dispatch(
             const accept: []const http.Header = &.{
                 .{ .name = "grpc-accept-encoding", .value = "identity," ++ compression.accept_all },
             };
-            return answer(exchange, .{ .metadata = accept }, .{
+            var response = Response.empty();
+            response.metadata = accept;
+            return answer(exchange, response, .{
                 .code = .unimplemented,
                 .message = "unknown grpc-encoding",
             });
@@ -632,7 +655,7 @@ fn dispatch(
     var stack_messages: [4]Message = undefined;
     var request_messages: std.ArrayList(Message) = .initBuffer(&stack_messages);
     while (true) {
-        const next = walker.next() catch return answer(exchange, .{}, Errors.malformed);
+        const next = walker.next() catch return answer(exchange, .empty(), Errors.malformed);
         const found = next orelse break;
         if (codec) |active| {
             // An uncompressed frame under a named codec is allowed and passes
@@ -645,13 +668,16 @@ fn dispatch(
                 continue;
             }
             const plain = exchange.arena.alloc(u8, message_limit) catch
-                return answer(exchange, .{}, .{ .code = .internal, .message = "out of memory" });
+                return answer(exchange, .empty(), .{
+                    .code = .internal,
+                    .message = "out of memory",
+                });
             const decoded = active.decode(found.bytes, plain) catch |err| switch (err) {
-                error.BufferTooSmall => return answer(exchange, .{}, .{
+                error.BufferTooSmall => return answer(exchange, .empty(), .{
                     .code = .resource_exhausted,
                     .message = "request message too large",
                 }),
-                error.DecodeFailed => return answer(exchange, .{}, .{
+                error.DecodeFailed => return answer(exchange, .empty(), .{
                     .code = .internal,
                     .message = "compressed request message did not decode",
                 }),
@@ -661,7 +687,7 @@ fn dispatch(
                 .bytes = plain[0..decoded],
             });
         } else if (found.compressed) {
-            return answer(exchange, .{}, .{
+            return answer(exchange, .empty(), .{
                 .code = .internal,
                 .message = "compressed message frame with identity encoding",
             });
@@ -679,7 +705,7 @@ fn dispatch(
         try .fromStd(Io.Clock.now(.awake, io)),
     );
 
-    var response: Response = .{};
+    var response: Response = .empty();
     handler_value.call(handler_value.ptr, .{
         .path = exchange.request.head.path orelse "",
         .messages = request_messages.items,
@@ -687,7 +713,7 @@ fn dispatch(
         .deadline = deadline,
         .arena = exchange.arena,
     }, &response) catch |err| {
-        return answer(exchange, .{}, .{ .code = .internal, .message = @errorName(err) });
+        return answer(exchange, .empty(), .{ .code = .internal, .message = @errorName(err) });
     };
     return answer(exchange, response, response.status);
 }
@@ -695,7 +721,7 @@ fn dispatch(
 /// Write one answer: HTTP 200, the framed message, and the status in the
 /// trailing section. Everything is allocated from the exchange arena, which
 /// lives until the engine finishes the stream.
-fn answer(exchange: *Exchange, response: Response, call_status: status.Status) !void {
+fn answer(exchange: *Exchange, response: Response, call_status: Status) !void {
     const arena = exchange.arena;
 
     var body_len: usize = 0;
@@ -849,7 +875,7 @@ test "our client calls our server with every registry codec" {
                 Handler.init(&compression_test_state, App.handle),
                 .{ .allocator = testing.allocator },
             ) catch |err| {
-                std.debug.print("compression test server failed: {s}\n", .{@errorName(err)});
+                print("compression test server failed: {s}\n", .{@errorName(err)});
             };
         }
     };
@@ -903,7 +929,7 @@ test "an unknown grpc-encoding answers UNIMPLEMENTED with the accept list" {
                 Handler.init(&compression_test_state, App.handle),
                 .{ .allocator = testing.allocator },
             ) catch |err| {
-                std.debug.print("compression test server failed: {s}\n", .{@errorName(err)});
+                print("compression test server failed: {s}\n", .{@errorName(err)});
             };
         }
     };
@@ -1643,7 +1669,7 @@ test "a streaming adapter parks on a blocked head and resumes the same call" {
                 try testing.expect(context == @as(*anyopaque, self));
             } else stream.context = self;
             try stream.begin(&.{});
-            try stream.finish(.{ .code = .ok }, &.{}, &.{});
+            try stream.finish(Status.init(.ok), &.{}, &.{});
         }
 
         fn begin(ptr: *anyopaque, _: h2_engine.ResponseOptions) Sink.SinkError!void {
@@ -1750,7 +1776,7 @@ test "ServerStream.next yields data before the server can send its trailers" {
             var buffer: [16]u8 = undefined;
             const frame = try message.write(&buffer, "two", false);
             if (try stream.write(frame) != frame.len) return error.UnexpectedShortWrite;
-            try stream.finish(.{ .code = .ok }, &.{}, &.{});
+            try stream.finish(Status.init(.ok), &.{}, &.{});
         }
     };
     const Runner = struct {
@@ -2045,17 +2071,17 @@ test "finish waits for queued output, then sends trailers once" {
     sink.install(&exchange);
     var stream = try Stream.init(testing.io, &exchange);
     try stream.send("ab", false);
-    try testing.expectError(error.WouldBlock, stream.finish(.{ .code = .ok }, &.{}, &.{}));
+    try testing.expectError(error.WouldBlock, stream.finish(Status.init(.ok), &.{}, &.{}));
     sink.allow = 3;
-    try testing.expectError(error.WouldBlock, stream.finish(.{ .code = .ok }, &.{}, &.{}));
+    try testing.expectError(error.WouldBlock, stream.finish(Status.init(.ok), &.{}, &.{}));
     try testing.expectEqual(@as(u32, 0), sink.ends);
     sink.allow = 4;
     // The later arguments are ignored once the message is out and trailers are fixed.
-    try stream.finish(.{ .code = .ok }, &.{}, &.{});
+    try stream.finish(Status.init(.ok), &.{}, &.{});
     try testing.expectEqual(@as(u32, 1), sink.ends);
     try testing.expectEqualStrings("0", sink.code);
     try testing.expectEqualSlices(u8, "\x00\x00\x00\x00\x02ab", sink.output());
-    try stream.finish(.{ .code = .internal }, &.{}, &.{});
+    try stream.finish(Status.init(.internal), &.{}, &.{});
     try testing.expectEqual(@as(u32, 1), sink.ends);
     try testing.expectError(error.Finished, stream.send("x", false));
 }
@@ -2070,7 +2096,7 @@ test "an expired finish drops an unstarted message as DEADLINE_EXCEEDED" {
     sink.install(&exchange);
     var stream = try Stream.init(testing.io, &exchange);
     try stream.send("ab", false);
-    try stream.finish(.{ .code = .ok }, &.{}, &.{});
+    try stream.finish(Status.init(.ok), &.{}, &.{});
     try testing.expectEqualStrings("4", sink.code);
     try testing.expectEqual(@as(usize, 0), sink.written_len);
     try testing.expectEqual(@as(?http.h2.frame.ErrorCode, null), sink.reset_code);
@@ -2086,7 +2112,7 @@ test "an expired finish keeps an explicit error status" {
     sink.install(&exchange);
     var stream = try Stream.init(testing.io, &exchange);
     try stream.send("ab", false);
-    try stream.finish(.{ .code = .not_found }, &.{}, &.{});
+    try stream.finish(Status.init(.not_found), &.{}, &.{});
     try testing.expectEqualStrings("5", sink.code);
     try testing.expectEqual(@as(usize, 0), sink.written_len);
 }
@@ -2102,12 +2128,12 @@ test "an expired finish resets after part of a message was sent" {
     var stream = try Stream.init(testing.io, &exchange);
     try stream.send("ab", false);
     try testing.expectEqual(@as(usize, 5), stream.unsent());
-    try stream.finish(.{ .code = .ok }, &.{}, &.{});
+    try stream.finish(Status.init(.ok), &.{}, &.{});
     try testing.expectEqual(@as(?http.h2.frame.ErrorCode, .cancel), sink.reset_code);
     try testing.expectEqual(@as(u32, 0), sink.ends);
     try testing.expectEqual(@as(usize, 2), sink.written_len);
     try testing.expect(stream.finished);
-    try stream.finish(.{ .code = .ok }, &.{}, &.{});
+    try stream.finish(Status.init(.ok), &.{}, &.{});
     try testing.expectEqual(@as(u32, 0), sink.ends);
 }
 
@@ -2128,7 +2154,7 @@ test "a streaming adapter parks a stalled final message with the RPC deadline" {
                 try stream.send("ab", false);
                 self.sent = true;
             }
-            try stream.finish(.{ .code = .ok }, &.{}, &.{});
+            try stream.finish(Status.init(.ok), &.{}, &.{});
         }
     };
     var arena: ArenaAllocator = .init(testing.allocator);
@@ -2170,7 +2196,7 @@ test "a streaming adapter resets an expired partial message once" {
             if (self.calls == 1) {
                 try stream.begin(&.{});
                 try stream.send("ab", false);
-                try stream.finish(.{ .code = .ok }, &.{}, &.{});
+                try stream.finish(Status.init(.ok), &.{}, &.{});
             }
         }
     };

@@ -7,6 +7,13 @@ All notable changes to grpc are recorded here. The format follows
 
 ### Changed
 
+- Public data structs name their constructor and require every field:
+  `status.Status` literals need `message` (`Status.init(code)` builds a code-only
+  status), `message.Iterator.initLimited(bytes, limit)` sets the receive limit,
+  and `server.Response.empty()` is the handler's starting value. `Request`,
+  `UnaryRequest`, `KeepAlive`, `Stream.Driver`, and the `*Options` structs keep
+  their field defaults as call options.
+
 - `grpc_tls` follows `http` into its folded TLS module: the `http` pin is the
   commit that exposes `http.tls`, and the `tls` pin is v0.6.1. The separate
   `http_tls` import is gone.

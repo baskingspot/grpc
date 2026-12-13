@@ -38,6 +38,7 @@ pub const Error = error{
     SendClosed,
 } || Allocator.Error;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a call sets only the knobs it needs
 pub const Options = struct {
     /// Compress each `writeMessage` with this codec, flag the frame, and name
     /// the codec in the request head's `grpc-encoding`. `writeMessageFlagged`
@@ -70,49 +71,49 @@ pub const Options = struct {
 allocator: Allocator,
 stream: h2.client.Stream,
 /// Framed request bytes not yet written, from `sent` onward.
-out: std.ArrayList(u8) = .empty,
-sent: usize = 0,
+out: std.ArrayList(u8),
+sent: usize,
 /// The caller has finished the send side.
-closing: bool = false,
-send_closed: bool = false,
+closing: bool,
+send_closed: bool,
 /// RST_STREAM is queued, so this call never queues another.
-reset_sent: bool = false,
-allow_compressed: bool = false,
-encoding_codec: ?*const compression.Codec = null,
+reset_sent: bool,
+allow_compressed: bool,
+encoding_codec: ?*const compression.Codec,
 /// The codec the response head's `grpc-encoding` named, resolved against the
 /// registry when the head arrived and only when the call accepts it.
-response_codec: ?*const compression.Codec = null,
+response_codec: ?*const compression.Codec,
 /// Scratch for one compressed request message, reused across writes.
-encode_buf: std.ArrayList(u8) = .empty,
+encode_buf: std.ArrayList(u8),
 /// Scratch for one decoded response message. The bytes a decoded
 /// `nextMessage` returns borrow this and are valid until the next
 /// `nextMessage`, the same lifetime the reassembly buffer gives.
-decode_buf: std.ArrayList(u8) = .empty,
+decode_buf: std.ArrayList(u8),
 /// Response bytes waiting to be walked, from `consumed` onward.
-body: std.ArrayList(u8) = .empty,
-consumed: usize = 0,
+body: std.ArrayList(u8),
+consumed: usize,
 /// End of the latest frame checked against the per-message receive limit.
-validated: usize = 0,
+validated: usize,
 arena: ArenaAllocator,
-resolved: ?Result = null,
+resolved: ?Result,
 /// Absolute monotonic deadline from the driver's clock, or `.none`. The driver
 /// sets it once and expires the call when it passes.
-deadline: time.OptionalTimestamp = .none,
+deadline: time.OptionalTimestamp,
 /// The head's field section, borrowed from the connection. Valid until the
 /// connection polls again, so copy it before the next call.
-head_fields: ?Headers = null,
+head_fields: ?Headers,
 /// The trailing field section, borrowed the same way.
-trailer_fields: ?Headers = null,
+trailer_fields: ?Headers,
 /// The decoded `grpc-status-details-bin` value: a serialized `google.rpc.Status`
 /// in this call's arena, or empty when the peer sent none. The framing layer
 /// does not parse it; the codec above owns that type.
-details: []const u8 = &.{},
+details: []const u8,
 /// The encodings this call can read, from `Options.accepted_encodings`.
-accepted_encodings: []const u8 = "identity",
+accepted_encodings: []const u8,
 /// Set when the body cannot be read further, so a driver that keeps calling
 /// `nextMessage` stops instead of re-reading the same broken frame.
-body_broken: bool = false,
-http_status: u16 = 0,
+body_broken: bool,
+http_status: u16,
 limit: u32,
 
 /// A call starts with `request` as its first bytes, and closes the send side
@@ -127,11 +128,29 @@ pub fn init(
     var call: Call = .{
         .allocator = allocator,
         .stream = stream,
-        .arena = .init(allocator),
-        .limit = options.message_limit,
+        .out = .empty,
+        .sent = 0,
+        .closing = false,
+        .send_closed = false,
+        .reset_sent = false,
         .allow_compressed = options.allow_compressed,
         .encoding_codec = options.encoding_codec,
+        .response_codec = null,
+        .encode_buf = .empty,
+        .decode_buf = .empty,
+        .body = .empty,
+        .consumed = 0,
+        .validated = 0,
+        .arena = .init(allocator),
+        .resolved = null,
+        .deadline = .none,
+        .head_fields = null,
+        .trailer_fields = null,
+        .details = &.{},
         .accepted_encodings = options.accepted_encodings,
+        .body_broken = false,
+        .http_status = 0,
+        .limit = options.message_limit,
     };
     if (request.len != 0) {
         try call.out.appendSlice(allocator, request);
@@ -312,10 +331,7 @@ pub fn nextMessage(self: *Call) Error!?message.Message {
     if (self.body_broken) return null;
     self.compact();
 
-    var walker: message.Iterator = .{
-        .bytes = self.body.items[self.consumed..],
-        .limit = self.limit,
-    };
+    var walker = message.Iterator.initLimited(self.body.items[self.consumed..], self.limit);
     const walked = walker.next() catch |err| switch (err) {
         // Bytes that do not make a whole message are only a problem once the
         // stream has ended: until then they are a message still arriving.

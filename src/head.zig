@@ -24,6 +24,7 @@ pub const content_type = "application/grpc+proto";
 /// gets UNIMPLEMENTED until a codec is wired above the call.
 pub const accept_encoding = "identity";
 
+// ast-grep-ignore: public-struct-field-default -- head options: a caller sets only its fields
 pub const Request = struct {
     /// A dotted service name, as the generated stubs spell it:
     /// `helloworld.Greeter`.

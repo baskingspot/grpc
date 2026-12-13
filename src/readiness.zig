@@ -28,6 +28,7 @@ const status = @import("status.zig");
 const read_capacity = 16 * 1024;
 const frame_capacity = 16 * 1024 + 9;
 
+// ast-grep-ignore: public-struct-field-default -- options bag: a session sets only its limits
 pub const Options = struct {
     allocator: Allocator,
     /// Calls this session can carry at once.
@@ -51,15 +52,15 @@ pub const Session = struct {
     socket: Io.net.Stream,
     transport_reader: Io.net.Stream.Reader,
     transport_writer: Io.net.Stream.Writer,
-    read_buffer: [read_capacity]u8 = undefined,
-    frame: []u8 = &.{},
+    read_buffer: [read_capacity]u8,
+    frame: []u8,
     conn: h2.client.Connection,
     driver: Driver,
-    calls: []Call = &.{},
-    used: []bool = &.{},
+    calls: []Call,
+    used: []bool,
     message_limit: u32,
-    opened: bool = false,
-    keepalive: client.KeepAliveState = .{},
+    opened: bool,
+    keepalive: client.KeepAliveState,
 
     /// On success, the session owns the socket and `deinit` closes it.
     /// On failure, the caller retains the socket.
@@ -75,9 +76,15 @@ pub const Session = struct {
             .socket = socket,
             .transport_reader = socket.reader(io, &.{}),
             .transport_writer = socket.writer(io, &.{}),
+            .read_buffer = undefined,
+            .frame = &.{},
             .conn = undefined,
             .driver = undefined,
+            .calls = &.{},
+            .used = &.{},
             .message_limit = options.message_limit,
+            .opened = false,
+            .keepalive = .init(),
         };
         self.frame = try options.allocator.alloc(u8, frame_capacity);
         errdefer options.allocator.free(self.frame);

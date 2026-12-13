@@ -47,6 +47,7 @@ const write_capacity = 4 * 1024;
 /// overrun.
 const frame_capacity = 16 * 1024 + 9;
 
+// ast-grep-ignore: public-struct-field-default -- per-call options: a call sets only its fields
 pub const Request = struct {
     /// `:authority`, as in `host:port`.
     authority: []const u8,
@@ -82,6 +83,7 @@ pub const Request = struct {
 };
 
 /// One request message for the unary helpers. The codec supplies the bytes.
+// ast-grep-ignore: public-struct-field-default -- per-call options: a call sets only its fields
 pub const UnaryRequest = struct {
     authority: []const u8,
     service: []const u8,
@@ -269,6 +271,7 @@ fn runUnary(
 /// running. If no matching PING ACK (or other inbound peer event) arrives
 /// within `timeout`, the connection is treated as dead and open calls fail with
 /// `UNAVAILABLE`.
+// ast-grep-ignore: public-struct-field-default -- policy bag: a client sets only the knob it tunes
 pub const KeepAlive = struct {
     /// How long the connection may sit silently before sending a PING.
     /// `.none` disables keepalive pings.
@@ -279,13 +282,25 @@ pub const KeepAlive = struct {
 };
 
 pub const KeepAliveState = struct {
-    policy: KeepAlive = .{},
-    last_activity: time.OptionalTimestamp = .none,
-    ping_deadline: time.OptionalTimestamp = .none,
-    ping_read_attempted: bool = false,
-    ping_payload: [8]u8 = @splat(0),
-    ping_seq: u64 = 0,
-    failed: bool = false,
+    policy: KeepAlive,
+    last_activity: time.OptionalTimestamp,
+    ping_deadline: time.OptionalTimestamp,
+    ping_read_attempted: bool,
+    ping_payload: [8]u8,
+    ping_seq: u64,
+    failed: bool,
+
+    pub fn init() KeepAliveState {
+        return .{
+            .policy = .{},
+            .last_activity = .none,
+            .ping_deadline = .none,
+            .ping_read_attempted = false,
+            .ping_payload = @splat(0),
+            .ping_seq = 0,
+            .failed = false,
+        };
+    }
 
     pub fn configure(self: *KeepAliveState, policy: KeepAlive, now: time.Timestamp) !void {
         if (self.failed) return error.ConnectionClosed;
@@ -405,26 +420,26 @@ pub const Client = struct {
     io: Io,
     allocator: Allocator,
     /// Owned and closed by `deinit` when this client opened it.
-    socket: ?Io.net.Stream = null,
-    transport_reader: Io.net.Stream.Reader = undefined,
-    transport_writer: Io.net.Stream.Writer = undefined,
+    socket: ?Io.net.Stream,
+    transport_reader: Io.net.Stream.Reader,
+    transport_writer: Io.net.Stream.Writer,
     /// The bytes this client reads and writes. A socket client points these at
     /// its own transport pair; a caller with a TLS transport points them at
     /// whatever that transport exposes as plaintext.
-    reader: *Io.Reader = undefined,
-    writer: *Io.Writer = undefined,
+    reader: *Io.Reader,
+    writer: *Io.Writer,
     /// The socket behind `reader` and `writer`, when there is one to poll for a
     /// deadline. A transport that decrypts in memory has none.
-    fd: OptionalFd = .none,
+    fd: OptionalFd,
     /// Whether the deadline is enforced by polling the fd or by the reader.
-    deadline_by: DeadlineBy = .fd,
-    read_deadline: ?Driver.ReadDeadline = null,
-    read_buffer: [read_capacity]u8 = undefined,
-    write_buffer: [write_capacity]u8 = undefined,
-    frame: []u8 = &.{},
+    deadline_by: DeadlineBy,
+    read_deadline: ?Driver.ReadDeadline,
+    read_buffer: [read_capacity]u8,
+    write_buffer: [write_capacity]u8,
+    frame: []u8,
     conn: h2.client.Connection,
     driver: Driver,
-    keepalive: KeepAliveState = .{},
+    keepalive: KeepAliveState,
 
     /// On success, the client owns the socket and `deinit` closes it.
     /// On failure, the caller retains the socket.
@@ -443,8 +458,14 @@ pub const Client = struct {
             .reader = &self.transport_reader.interface,
             .writer = &self.transport_writer.interface,
             .fd = .init(socket.socket.handle),
+            .deadline_by = .fd,
+            .read_deadline = null,
+            .read_buffer = undefined,
+            .write_buffer = undefined,
+            .frame = &.{},
             .conn = undefined,
             .driver = undefined,
+            .keepalive = .init(),
         };
         self.frame = try allocator.alloc(u8, frame_capacity);
         errdefer allocator.free(self.frame);
@@ -455,6 +476,7 @@ pub const Client = struct {
     /// A client over any byte pair, such as a TLS transport's plaintext side.
     /// The caller owns the reader and the writer, and nothing here closes them.
     ///
+    // ast-grep-ignore: public-struct-field-default -- options bag: initIo call sites set one knob
     pub const IoOptions = struct {
         /// The raw socket for every read in `.fd` mode.
         /// The driver consumes prefetched bytes before the next socket read.
@@ -485,13 +507,20 @@ pub const Client = struct {
         self.* = .{
             .io = io,
             .allocator = allocator,
+            .socket = null,
+            .transport_reader = undefined,
+            .transport_writer = undefined,
             .reader = reader,
             .writer = writer,
             .fd = options.fd,
             .deadline_by = options.deadline_by,
             .read_deadline = options.read_deadline,
+            .read_buffer = undefined,
+            .write_buffer = undefined,
+            .frame = &.{},
             .conn = undefined,
             .driver = undefined,
+            .keepalive = .init(),
         };
         self.frame = try allocator.alloc(u8, frame_capacity);
         errdefer allocator.free(self.frame);
@@ -798,9 +827,9 @@ pub const ServerStream = struct {
     socket: Io.net.Stream,
     transport_reader: Io.net.Stream.Reader,
     transport_writer: Io.net.Stream.Writer,
-    read_buffer: [read_capacity]u8 = undefined,
-    write_buffer: [write_capacity]u8 = undefined,
-    frame_buffer: []u8 = &.{},
+    read_buffer: [read_capacity]u8,
+    write_buffer: [write_capacity]u8,
+    frame_buffer: []u8,
     conn: h2.client.Connection,
     driver: Driver,
     call: Call,
@@ -821,6 +850,8 @@ pub const ServerStream = struct {
             .socket = socket,
             .transport_reader = socket.reader(io, &.{}),
             .transport_writer = socket.writer(io, &self.write_buffer),
+            .read_buffer = undefined,
+            .write_buffer = undefined,
             .frame_buffer = &.{},
             .conn = undefined,
             .driver = undefined,
@@ -1197,12 +1228,12 @@ test "a unary call over a loopback socket" {
     var reply_buffer: [64]u8 = undefined;
     const reply_body = try message.write(&reply_buffer, "world", false);
 
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .body = reply_body, .code = "0" },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .body = reply_body, .code = "0" },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const stream = try client_address.connect(testing.io, .{ .mode = .stream });
@@ -1250,12 +1281,12 @@ test "captured unary keeps a trailers-only head over a loopback socket" {
         .{ .name = "grpc-status-details-bin", .value = details_text },
         .{ .name = "x-only", .value = "head" },
     };
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .trailers_only = true, .headers = &fields },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .trailers_only = true, .headers = &fields },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
@@ -1329,12 +1360,12 @@ test "a status whose text does not fit the reply buffer stays a status" {
             defer listener.deinit(testing.io);
             var client_address = address;
             client_address.setPort(listener.socket.address.getPort());
-            var server: sim.Server = .{
-                .io = testing.io,
-                .listener = &listener,
-                .allocator = testing.allocator,
-                .reply = case.reply,
-            };
+            var server: sim.Server = .init(
+                testing.allocator,
+                testing.io,
+                &listener,
+                case.reply,
+            );
             const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
             const socket = try client_address.connect(testing.io, .{ .mode = .stream });
             var client: Client = undefined;
@@ -1486,12 +1517,12 @@ test "a server stream yields each message and then the status" {
         reply_len += frame.len;
     }
 
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .body = reply_buffer[0..reply_len], .code = "0" },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .body = reply_buffer[0..reply_len], .code = "0" },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
@@ -1597,12 +1628,12 @@ test "one connection serves two calls in sequence" {
     var reply_buffer: [64]u8 = undefined;
     const reply_body = try message.write(&reply_buffer, "world", false);
 
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .body = reply_body, .code = "0" },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .body = reply_body, .code = "0" },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
@@ -1647,12 +1678,12 @@ test "two calls in flight on one connection" {
     var reply_buffer: [64]u8 = undefined;
     const reply_body = try message.write(&reply_buffer, "world", false);
 
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .body = reply_body, .code = "0" },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .body = reply_body, .code = "0" },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
@@ -1722,12 +1753,12 @@ test "a client over an injected reader and writer pair" {
     var reply_buffer: [64]u8 = undefined;
     const reply_body = try message.write(&reply_buffer, "world", false);
 
-    var server: sim.Server = .{
-        .io = testing.io,
-        .listener = &listener,
-        .allocator = testing.allocator,
-        .reply = .{ .body = reply_body, .code = "0" },
-    };
+    var server: sim.Server = .init(
+        testing.allocator,
+        testing.io,
+        &listener,
+        .{ .body = reply_body, .code = "0" },
+    );
     const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
