@@ -587,6 +587,7 @@ fn testRequest(
             .name = "content-type",
             .value = "application/grpc+proto",
         }} },
+        .deadline = .none,
         .arena = arena,
     };
 }
@@ -658,7 +659,7 @@ test "the conformance codec accepts media type parameters and mixed case" {
         }});
         request.metadata = .{ .items = &.{.{ .name = "content-type", .value = content_type }} };
         var app: App = .{};
-        var response: grpc.server.Response = .{};
+        var response: grpc.server.Response = .empty();
         try app.handle(request, &response);
         try testing.expectEqual(grpc.status.Code.ok, response.status.code);
         try testing.expectEqual(@as(usize, 1), response.messages.len);
@@ -675,7 +676,7 @@ test "an unsupported codec stays an application error rather than HTTP 415" {
             .bytes = "",
         }});
         request.metadata = .{ .items = &.{.{ .name = "content-type", .value = media }} };
-        var response: grpc.server.Response = .{};
+        var response: grpc.server.Response = .empty();
         try app.handle(request, &response);
         try testing.expectEqual(grpc.status.Code.unimplemented, response.status.code);
         try testing.expectEqualStrings("unsupported codec", response.status.message);
@@ -688,7 +689,7 @@ test "an empty client stream returns request info without an error" {
     var arena: ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var app: App = .{};
-    var response: grpc.server.Response = .{};
+    var response: grpc.server.Response = .empty();
     try app.handle(testRequest(arena.allocator(), "/test/ClientStream", &.{}), &response);
     try testing.expectEqual(grpc.status.Code.ok, response.status.code);
     try testing.expectEqual(@as(usize, 1), response.messages.len);
@@ -703,7 +704,7 @@ test "an empty bidi stream returns no messages or error details" {
     var arena: ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var app: App = .{};
-    var response: grpc.server.Response = .{};
+    var response: grpc.server.Response = .empty();
     try app.handle(testRequest(arena.allocator(), "/test/BidiStream", &.{}), &response);
     try testing.expectEqual(grpc.status.Code.ok, response.status.code);
     try testing.expectEqual(@as(usize, 0), response.messages.len);
@@ -729,7 +730,7 @@ test "request data is not an implicit unary response definition" {
     };
     for (cases) |case| {
         var app: App = .{};
-        var response: grpc.server.Response = .{};
+        var response: grpc.server.Response = .empty();
         try app.handle(testRequest(allocator, case.path, &.{.{
             .compressed = false,
             .bytes = case.body,
@@ -828,7 +829,7 @@ test "definition details precede request info only before response messages" {
     };
     for (cases) |case| {
         var app: App = .{};
-        var response: grpc.server.Response = .{};
+        var response: grpc.server.Response = .empty();
         try app.handle(testRequest(allocator, case.path, &.{.{
             .compressed = false,
             .bytes = case.body,
@@ -921,7 +922,7 @@ const StreamingApp = struct {
     const State = struct {
         received: std.ArrayList(grpc.server.Message) = .empty,
         since_response: std.ArrayList(messages.Any) = .empty,
-        response: grpc.server.Response = .{},
+        response: grpc.server.Response = .empty(),
         definition: messages.StreamResponseDefinition = .{},
         first: bool = true,
         full_duplex: bool = false,
@@ -938,6 +939,7 @@ const StreamingApp = struct {
                 .path = stream.exchange.request.head.path orelse "",
                 .messages = self.received.items,
                 .metadata = stream.exchange.request.head.headers,
+                .deadline = .none,
                 .arena = stream.exchange.arena,
             };
         }

@@ -19,6 +19,7 @@ driver: Driver,
 /// The operations a client supplies when it lends out one of its calls.
 /// Applications normally get these from `Client.stream` or
 /// `readiness.Session.stream` instead of constructing them directly.
+// ast-grep-ignore: public-struct-field-default -- operations bag: a session passes no call list
 pub const Driver = struct {
     context: *anyopaque,
     /// Every live call on a blocking client. Unused by a readiness session,

@@ -61,7 +61,12 @@ pub const Error = error{
 /// A finished call: the code and whatever text the server attached.
 pub const Status = struct {
     code: Code,
-    message: []const u8 = "",
+    message: []const u8,
+
+    /// A status with no message text.
+    pub fn init(code: Code) Status {
+        return .{ .code = code, .message = "" };
+    }
 };
 
 /// Parse the `grpc-status` field. Leading zeros are legal, more than three

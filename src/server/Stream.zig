@@ -30,52 +30,72 @@ exchange: *Exchange,
 io: Io,
 /// Application state that survives a pending read or write. Allocate it from
 /// `exchange.arena` for the call lifetime. The adapter owns `Exchange.context`.
-context: ?*anyopaque = null,
+context: ?*anyopaque,
 /// The request-head deadline on the awake clock, or `.none`.
-deadline: time.OptionalTimestamp = .none,
+deadline: time.OptionalTimestamp,
 /// Maximum framed message bytes. Zero permits empty messages only. For a
 /// compressed frame this bounds the wire bytes; the plaintext a decode may
 /// expand to is bounded by the same number, which is the message the peer
 /// meant to send.
-message_limit: u32 = message.default_limit,
+message_limit: u32,
 /// The codec the request head named, or null for identity. Resolved once
 /// at init from the `grpc-encoding` field.
-codec: ?*const compression.Codec = null,
+codec: ?*const compression.Codec,
 /// The head named an encoding outside the registry. `next` fails with
 /// `error.UnsupportedEncoding`; the adapter answers UNIMPLEMENTED with the
 /// accept list, exactly as the buffered path does.
-encoding_unknown: bool = false,
+encoding_unknown: bool,
 /// Maximum message body bytes `send` accepts, excluding the five-byte prefix.
-send_limit: u32 = message.default_limit,
-input: []const u8 = &.{},
-prefix: [message.prefix_len]u8 = undefined,
-prefix_used: u8 = 0,
-header: ?message.Header = null,
-read_error: ?anyerror = null,
-body: std.ArrayList(u8) = .empty,
-ready: bool = false,
-deadline_notified: bool = false,
-finished: bool = false,
+send_limit: u32,
+input: []const u8,
+prefix: [message.prefix_len]u8,
+prefix_used: u8,
+header: ?message.Header,
+read_error: ?anyerror,
+body: std.ArrayList(u8),
+ready: bool,
+deadline_notified: bool,
+finished: bool,
 /// One framed message accepted by `send`: `queued[queued_sent..queued_len]` is
 /// unsent. The storage comes from `exchange.arena`, grows only when a larger
 /// message arrives, and is reused by every later message.
-queued: []u8 = &.{},
-queued_len: usize = 0,
-queued_sent: usize = 0,
+queued: []u8,
+queued_len: usize,
+queued_sent: usize,
 /// The trailers `finish` committed to. Retries send these, not new arguments.
-final: ?[]const http.Header = null,
+final: ?[]const http.Header,
 
 pub fn init(io: Io, exchange: *Exchange) time.Timestamp.Error!Stream {
-    var self: Stream = .{ .io = io, .exchange = exchange };
-    try self.setup(exchange);
-    return self;
+    return initLimited(io, exchange, message.default_limit);
 }
 
 /// The same, with the message limit the server was configured for. The
 /// streaming adapter builds its streams this way so a `serveStreaming`
 /// options limit reaches the framing and decode checks.
 pub fn initLimited(io: Io, exchange: *Exchange, message_limit: u32) time.Timestamp.Error!Stream {
-    var self: Stream = .{ .io = io, .exchange = exchange, .message_limit = message_limit };
+    var self: Stream = .{
+        .exchange = exchange,
+        .io = io,
+        .context = null,
+        .deadline = .none,
+        .message_limit = message_limit,
+        .codec = null,
+        .encoding_unknown = false,
+        .send_limit = message.default_limit,
+        .input = &.{},
+        .prefix = undefined,
+        .prefix_used = 0,
+        .header = null,
+        .read_error = null,
+        .body = .empty,
+        .ready = false,
+        .deadline_notified = false,
+        .finished = false,
+        .queued = &.{},
+        .queued_len = 0,
+        .queued_sent = 0,
+        .final = null,
+    };
     try self.setup(exchange);
     return self;
 }

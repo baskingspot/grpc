@@ -33,9 +33,9 @@ const tls_std = @import("tls_std");
 pub const Connection = struct {
     io: Io,
     socket: Io.net.Stream,
-    tls: http_tls.client.Connection = undefined,
-    client: grpc.Client = undefined,
-    open: bool = false,
+    tls: http_tls.client.Connection,
+    client: grpc.Client,
+    open: bool,
 
     /// Handshakes, then presents a gRPC client over the plaintext side.
     /// On success, this connection owns the socket and `deinit` closes it.
@@ -202,6 +202,7 @@ pub const ReadinessServer = struct {
 };
 
 /// Options for `serve` and `serveStreaming`.
+// ast-grep-ignore: public-struct-field-default -- options bag: serve sets the transport policy
 pub const ServeOptions = struct {
     allocator: Allocator,
     /// Certificate chain, leaf first, DER. Borrowed until `serve` returns.

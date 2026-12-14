@@ -163,10 +163,11 @@ bench-integration-profile *ARGS:
 bench-integration-smoke:
     python3 bench/integration/driver.py --rounds 1 --duration 2 --warmup 1 --sizes 8 --profiles c1
 
-[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
+[doc("Lint Zig, Nix, Markdown, the workflows, and this justfile: ziglint, baskingspot-lint, zig fmt, nix fmt, oxfmt, actionlint, zizmor, and just --fmt")]
 [group("lint")]
 lint:
     ziglint
+    baskingspot-lint src
     zig fmt --check src bench examples conformance build.zig
     nix fmt -- --ci
     oxfmt --check README.md AGENTS.md bench/integration/README.md docs/content docs/config.toml .github

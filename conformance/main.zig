@@ -450,7 +450,7 @@ const Session = struct {
         out.response_trailers = try convertView(self.allocator, rpc.responseTrailers());
         out.payloads = self.payloads.items;
 
-        const call_status: grpc.status.Status = rpc.result() orelse .{ .code = .unavailable };
+        const call_status: grpc.status.Status = rpc.result() orelse .init(.unavailable);
         if (call_status.code != .ok) {
             var call_error: messages.Error = .{
                 .code = @backingInt(call_status.code),

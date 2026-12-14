@@ -75,11 +75,16 @@ pub fn write(out: []u8, body: []const u8, compressed: bool) Error![]u8 {
 /// policy and this layer holds no allocator.
 pub const Iterator = struct {
     bytes: []const u8,
-    offset: usize = 0,
-    limit: u32 = default_limit,
+    offset: usize,
+    limit: u32,
 
     pub fn init(bytes: []const u8) Iterator {
-        return .{ .bytes = bytes };
+        return .{ .bytes = bytes, .offset = 0, .limit = default_limit };
+    }
+
+    /// The same with `limit` as the receive limit for each message.
+    pub fn initLimited(bytes: []const u8, limit: u32) Iterator {
+        return .{ .bytes = bytes, .offset = 0, .limit = limit };
     }
 
     /// The next complete message, or null at the end of the buffer.
@@ -139,10 +144,10 @@ test "a body cut short by the buffer is truncated" {
 test "a message over the limit is refused before it is read" {
     var buffer: [64]u8 = undefined;
     const frame = try write(&buffer, "0123456789", false);
-    var iterator: Iterator = .{ .bytes = frame, .limit = 9 };
+    var iterator = Iterator.initLimited(frame, 9);
     try testing.expectError(error.TooLarge, iterator.next());
 
-    var exact: Iterator = .{ .bytes = frame, .limit = 10 };
+    var exact = Iterator.initLimited(frame, 10);
     const message = (try exact.next()).?;
     try testing.expectEqualStrings("0123456789", message.bytes);
 }
