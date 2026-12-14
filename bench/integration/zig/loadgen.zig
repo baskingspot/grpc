@@ -14,12 +14,12 @@
 //! Defaults: 127.0.0.1:50151, 10, 16, 4, 8.
 
 const std = @import("std");
-const Io = std.Io;
-const mem = std.mem;
-const posix = std.posix;
-const Allocator = mem.Allocator;
 const atomic = std.atomic;
 const print = std.debug.print;
+const Io = std.Io;
+const mem = std.mem;
+const Allocator = mem.Allocator;
+const posix = std.posix;
 
 const grpc = @import("grpc");
 

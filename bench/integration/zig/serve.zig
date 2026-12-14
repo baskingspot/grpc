@@ -9,9 +9,9 @@
 //! Usage: `bench-integration-zig [port] [reply-size]`, defaults 50151 and 8.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const posix = std.posix;
-const print = std.debug.print;
 
 const grpc = @import("grpc");
 

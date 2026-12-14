@@ -14,11 +14,11 @@
 //!   Chat      bidi           stream Note -> stream Note, "re: " each one
 
 const std = @import("std");
+const print = std.debug.print;
+const ArenaAllocator = std.heap.ArenaAllocator;
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
-const ArenaAllocator = std.heap.ArenaAllocator;
-const print = std.debug.print;
 
 const grpc = @import("grpc");
 const pb = @import("protobuf");

@@ -3,8 +3,8 @@
 
 const testingx = @import("testingx");
 
-const frame = @import("frame_bench.zig");
 const fields = @import("fields_bench.zig");
+const frame = @import("frame_bench.zig");
 
 pub fn benchmarkMain(b: *testingx.B) !void {
     try b.addMod(frame);

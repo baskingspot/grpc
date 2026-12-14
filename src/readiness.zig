@@ -18,12 +18,12 @@ const h2 = http.h2;
 const Driver = h2.client.Driver;
 const time = @import("stdx").time;
 
-const client = @import("client.zig");
 const Call = @import("Call.zig");
-const Stream = @import("Stream.zig");
+const client = @import("client.zig");
 const message = @import("message.zig");
 const server_mod = @import("server.zig");
 const status = @import("status.zig");
+const Stream = @import("Stream.zig");
 
 const read_capacity = 16 * 1024;
 const frame_capacity = 16 * 1024 + 9;

@@ -10,11 +10,11 @@ const Io = std.Io;
 const Allocator = std.mem.Allocator;
 
 const http = @import("http");
-const Session = http.h2.Session;
 const Connection = http.h2.client.Connection;
 const engine = http.h2.engine.direct;
-const Handler = http.h2.engine.Handler;
 const Exchange = http.h2.engine.Exchange;
+const Handler = http.h2.engine.Handler;
+const Session = http.h2.Session;
 
 pub const Pair = struct {
     allocator: Allocator,

@@ -11,10 +11,10 @@
 //! claimed: there is no client transport to terminate it with yet.
 
 const std = @import("std");
+const ArenaAllocator = std.heap.ArenaAllocator;
 const Io = std.Io;
 const mem = std.mem;
 const Allocator = mem.Allocator;
-const ArenaAllocator = std.heap.ArenaAllocator;
 
 const grpc = @import("grpc");
 const grpc_tls = @import("grpc_tls");

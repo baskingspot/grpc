@@ -8,20 +8,19 @@
 //! the response head and the gRPC status trailers.
 
 const std = @import("std");
-const Io = std.Io;
-const Allocator = std.mem.Allocator;
 const Base64Encoder = std.base64.standard_no_pad.Encoder;
+const Io = std.Io;
+const mem = std.mem;
+const Allocator = std.mem.Allocator;
 
 const http = @import("http");
 const Exchange = http.h2.engine.Exchange;
-
-const message = @import("../message.zig");
-const compression = @import("../compression.zig");
-const status = @import("../status.zig");
-const timeout = @import("../timeout.zig");
 const time = @import("stdx").time;
 
-const mem = std.mem;
+const compression = @import("../compression.zig");
+const message = @import("../message.zig");
+const status = @import("../status.zig");
+const timeout = @import("../timeout.zig");
 
 const Stream = @This();
 

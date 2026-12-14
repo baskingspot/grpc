@@ -18,10 +18,10 @@
 //! fails.
 
 const std = @import("std");
+const atomic = std.atomic;
+const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const print = std.debug.print;
-const atomic = std.atomic;
 
 const grpc = @import("grpc");
 

@@ -7,14 +7,14 @@
 //! layers down.
 
 const std = @import("std");
-const testing = std.testing;
-const base64 = std.base64.standard;
 const Base64Decoder = std.base64.Base64Decoder;
+const base64 = std.base64.standard;
 const mem = std.mem;
-const time = @import("stdx").time;
+const testing = std.testing;
 
 const http = @import("http");
 const Header = http.Header;
+const time = @import("stdx").time;
 
 const timeout = @import("timeout.zig");
 

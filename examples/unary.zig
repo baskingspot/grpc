@@ -4,8 +4,8 @@
 //! another endpoint, pass one: `zig build demo-unary -- baskin 10.0.0.5:50051`.
 
 const std = @import("std");
-const Io = std.Io;
 const print = std.debug.print;
+const Io = std.Io;
 
 const grpc = @import("grpc");
 const pb = @import("protobuf");

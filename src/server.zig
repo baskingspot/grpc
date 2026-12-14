@@ -9,13 +9,13 @@
 //! thing a gRPC server cannot share with an ordinary request/response handler.
 
 const std = @import("std");
-const Io = std.Io;
 const assert = std.debug.assert;
-const mem = std.mem;
-const testing = std.testing;
 const print = std.debug.print;
-const Allocator = mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
+const Io = std.Io;
+const mem = std.mem;
+const Allocator = mem.Allocator;
+const testing = std.testing;
 const builtin = @import("builtin");
 
 const http = @import("http");
@@ -25,12 +25,13 @@ const time = @import("stdx").time;
 
 const Call = @import("Call.zig");
 const client_mod = @import("client.zig");
+const compression = @import("compression.zig");
 const message = @import("message.zig");
-pub const Stream = @import("server/Stream.zig");
 const status = @import("status.zig");
 const Status = status.Status;
-const compression = @import("compression.zig");
 const timeout = @import("timeout.zig");
+
+pub const Stream = @import("server/Stream.zig");
 
 /// The readiness engine http ships for this OS. epoll and kqueue are better
 /// than poll where they exist, and http exposes each only on its own platform.
@@ -637,7 +638,7 @@ fn dispatch(
             const accept: []const http.Header = &.{
                 .{ .name = "grpc-accept-encoding", .value = "identity," ++ compression.accept_all },
             };
-            var response = Response.empty();
+            var response: Response = .empty();
             response.metadata = accept;
             return answer(exchange, response, .{
                 .code = .unimplemented,
@@ -1694,9 +1695,9 @@ test "a streaming adapter parks on a blocked head and resumes the same call" {
     var arena: ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var fixture: Fixture = .{};
-    var handler = StreamingHandler.init(&fixture, Fixture.handle);
+    var handler: StreamingHandler = .init(&fixture, Fixture.handle);
     handler.complete = Fixture.complete;
-    var adapter = Adapter.initStreaming(testing.io, handler);
+    var adapter: Adapter = .initStreaming(testing.io, handler);
     const engine = adapter.engine();
     var exchange = testExchange(arena.allocator(), .POST, &.{.{
         .name = "content-type",
@@ -1741,7 +1742,7 @@ test "Pending preserves the application wake" {
         .{ .name = "content-type", .value = "application/grpc" },
     });
     var app: App = .{};
-    var adapter = Adapter.initStreaming(
+    var adapter: Adapter = .initStreaming(
         testing.io,
         StreamingHandler.init(&app, App.wake),
     );
@@ -1853,7 +1854,7 @@ test "a blocked error head or trailer retries without calling the application ag
         var arena: ArenaAllocator = .init(testing.allocator);
         defer arena.deinit();
         var fixture: Fixture = .{ .block_begin = block_begin };
-        var adapter = Adapter.initStreaming(
+        var adapter: Adapter = .initStreaming(
             testing.io,
             StreamingHandler.init(&fixture, Fixture.handle),
         );
@@ -1903,7 +1904,7 @@ test "a deadline crossed during a callback still wakes the application once" {
     var arena: ArenaAllocator = .init(testing.allocator);
     defer arena.deinit();
     var fixture: Fixture = .{};
-    var adapter = Adapter.initStreaming(
+    var adapter: Adapter = .initStreaming(
         testing.io,
         StreamingHandler.init(&fixture, Fixture.handle),
     );
@@ -2161,7 +2162,7 @@ test "a streaming adapter parks a stalled final message with the RPC deadline" {
     defer arena.deinit();
     var fixture: Fixture = .{};
     var sink: SlowSink = .{};
-    var adapter = Adapter.initStreaming(
+    var adapter: Adapter = .initStreaming(
         testing.io,
         StreamingHandler.init(&fixture, Fixture.handle),
     );
@@ -2204,7 +2205,7 @@ test "a streaming adapter resets an expired partial message once" {
     defer arena.deinit();
     var fixture: Fixture = .{};
     var sink: SlowSink = .{ .allow = 2 };
-    var adapter = Adapter.initStreaming(
+    var adapter: Adapter = .initStreaming(
         testing.io,
         StreamingHandler.init(&fixture, Fixture.handle),
     );

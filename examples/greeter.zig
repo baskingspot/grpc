@@ -5,9 +5,9 @@
 //! it and calls it once, then stops it.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const mem = std.mem;
-const print = std.debug.print;
 
 const grpc = @import("grpc");
 const pb = @import("protobuf");

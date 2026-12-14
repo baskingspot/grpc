@@ -9,8 +9,8 @@
 
 const std = @import("std");
 const print = std.debug.print;
-const Io = std.Io;
 const ArenaAllocator = std.heap.ArenaAllocator;
+const Io = std.Io;
 
 const grpc = @import("grpc");
 const pb = @import("protobuf");

@@ -13,8 +13,8 @@
 
 const std = @import("std");
 const Io = std.Io;
-const Allocator = std.mem.Allocator;
 const mem = std.mem;
+const Allocator = std.mem.Allocator;
 const builtin = @import("builtin");
 
 const grpc = @import("grpc");
@@ -23,12 +23,13 @@ const h2_engine = http.h2.engine;
 /// The TLS engines are `http.tls` since the fold; the local name keeps the
 /// rest of this file reading as it did under the separate module.
 const http_tls = http.tls;
-/// `trust`, `host_name`, `now_sec`, and `alpn`. PEM bytes or a trust store the
-/// caller holds, and the clock the caller supplies.
-pub const Options = http_tls.client.Connection.Options;
 const time = @import("stdx").time;
 const tls = @import("tls");
 const tls_std = @import("tls_std");
+
+/// `trust`, `host_name`, `now_sec`, and `alpn`. PEM bytes or a trust store the
+/// caller holds, and the clock the caller supplies.
+pub const Options = http_tls.client.Connection.Options;
 
 pub const Connection = struct {
     io: Io,

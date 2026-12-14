@@ -7,14 +7,14 @@
 //! runner terminates the process. TLS credentials come from the runner.
 
 const std = @import("std");
+const ascii = std.ascii;
+const assert = std.debug.assert;
+const ArenaAllocator = std.heap.ArenaAllocator;
 const Io = std.Io;
 const mem = std.mem;
-const ascii = std.ascii;
 const Allocator = mem.Allocator;
-const assert = std.debug.assert;
-const testing = std.testing;
-const ArenaAllocator = std.heap.ArenaAllocator;
 const stringToEnum = std.meta.stringToEnum;
+const testing = std.testing;
 
 const grpc = @import("grpc");
 const grpc_tls = @import("grpc_tls");

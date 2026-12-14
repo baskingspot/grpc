@@ -13,11 +13,11 @@
 
 const std = @import("std");
 const Io = std.Io;
-const mem = std.mem;
 const math = std.math;
-const testing = std.testing;
-const posix = std.posix;
+const mem = std.mem;
 const Allocator = mem.Allocator;
+const posix = std.posix;
+const testing = std.testing;
 
 const http = @import("http");
 const h2 = http.h2;
@@ -27,7 +27,6 @@ const time = @import("stdx").time;
 
 const Call = @import("Call.zig");
 const compression = @import("compression.zig");
-const Stream = @import("Stream.zig");
 const head = @import("head.zig");
 const message = @import("message.zig");
 const sim = @import("sim.zig");
@@ -35,6 +34,7 @@ const status = @import("status.zig");
 /// The module is called `status`, so a method of that name needs a type alias
 /// to stay unambiguous.
 const Status = status.Status;
+const Stream = @import("Stream.zig");
 const timeout = @import("timeout.zig");
 
 /// One transport read. A DATA frame carries at most 16 KiB, so most reads end

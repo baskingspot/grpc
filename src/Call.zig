@@ -11,22 +11,23 @@
 //! end the same way.
 
 const std = @import("std");
-const mem = std.mem;
-const time = @import("stdx").time;
-const Allocator = mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
+const mem = std.mem;
+const Allocator = mem.Allocator;
 const testing = std.testing;
 
-const compression = @import("compression.zig");
 const http = @import("http");
 const h2 = http.h2;
 const Header = http.Header;
 const Headers = http.Headers;
+const time = @import("stdx").time;
 
-const message = @import("message.zig");
+const compression = @import("compression.zig");
 const metadata = @import("head.zig");
+const message = @import("message.zig");
 const sim = @import("sim.zig");
 const status = @import("status.zig");
+
 /// A finished call's answer. `message` borrows the call's arena and is valid
 /// until `deinit`.
 pub const Result = status.Status;
@@ -331,7 +332,7 @@ pub fn nextMessage(self: *Call) Error!?message.Message {
     if (self.body_broken) return null;
     self.compact();
 
-    var walker = message.Iterator.initLimited(self.body.items[self.consumed..], self.limit);
+    var walker: message.Iterator = .initLimited(self.body.items[self.consumed..], self.limit);
     const walked = walker.next() catch |err| switch (err) {
         // Bytes that do not make a whole message are only a problem once the
         // stream has ended: until then they are a message still arriving.

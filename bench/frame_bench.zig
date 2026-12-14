@@ -1,7 +1,7 @@
 //! `message` benchmarks: the five-byte header and the walk over whole frames.
 
-const testingx = @import("testingx");
 const grpc = @import("grpc");
+const testingx = @import("testingx");
 
 pub fn benchmarkHeaderParse(b: *testingx.B) !void {
     var buffer: [8]u8 = undefined;

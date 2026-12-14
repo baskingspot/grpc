@@ -16,9 +16,9 @@
 //! expectation fails.
 
 const std = @import("std");
+const print = std.debug.print;
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
-const print = std.debug.print;
 
 const grpc = @import("grpc");
 const Stream = grpc.server.Stream;

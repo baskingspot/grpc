@@ -6,8 +6,8 @@
 //! them and hands them over unchanged.
 
 const std = @import("std");
-const testing = std.testing;
 const mem = std.mem;
+const testing = std.testing;
 
 pub const prefix_len = 5;
 
@@ -110,7 +110,7 @@ test "a frame round trips through the codec" {
     try testing.expect(!header.compressed);
     try testing.expectEqual(@as(u32, body.len), header.length);
 
-    var iterator = Iterator.init(frame);
+    var iterator: Iterator = .init(frame);
     const message = (try iterator.next()).?;
     try testing.expectEqualStrings(body, message.bytes);
     try testing.expect(!message.compressed);
@@ -137,17 +137,17 @@ test "a short header is truncated, not an error in disguise" {
 test "a body cut short by the buffer is truncated" {
     var buffer: [32]u8 = undefined;
     const frame = try write(&buffer, "twelve bytes", false);
-    var iterator = Iterator.init(frame[0 .. frame.len - 1]);
+    var iterator: Iterator = .init(frame[0 .. frame.len - 1]);
     try testing.expectError(error.Truncated, iterator.next());
 }
 
 test "a message over the limit is refused before it is read" {
     var buffer: [64]u8 = undefined;
     const frame = try write(&buffer, "0123456789", false);
-    var iterator = Iterator.initLimited(frame, 9);
+    var iterator: Iterator = .initLimited(frame, 9);
     try testing.expectError(error.TooLarge, iterator.next());
 
-    var exact = Iterator.initLimited(frame, 10);
+    var exact: Iterator = .initLimited(frame, 10);
     const message = (try exact.next()).?;
     try testing.expectEqualStrings("0123456789", message.bytes);
 }
@@ -158,7 +158,7 @@ test "two frames in one buffer are walked in order" {
     const second = try write(buffer[first.len..], "two", false);
     const both = buffer[0 .. first.len + second.len];
 
-    var iterator = Iterator.init(both);
+    var iterator: Iterator = .init(both);
     try testing.expectEqualStrings("one", (try iterator.next()).?.bytes);
     try testing.expectEqualStrings("two", (try iterator.next()).?.bytes);
     try testing.expect((try iterator.next()) == null);
@@ -168,7 +168,7 @@ test "an empty message is a valid frame" {
     var buffer: [8]u8 = undefined;
     const frame = try write(&buffer, "", false);
     try testing.expectEqual(@as(usize, prefix_len), frame.len);
-    var iterator = Iterator.init(frame);
+    var iterator: Iterator = .init(frame);
     const message = (try iterator.next()).?;
     try testing.expectEqual(@as(usize, 0), message.bytes.len);
 }

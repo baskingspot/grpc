@@ -1,7 +1,7 @@
 //! `status` benchmarks: the two trailer fields a call ends with.
 
-const testingx = @import("testingx");
 const grpc = @import("grpc");
+const testingx = @import("testingx");
 
 pub fn benchmarkStatusParse(b: *testingx.B) !void {
     const wire = b.blackBox("14");
