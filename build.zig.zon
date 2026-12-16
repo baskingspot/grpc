@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .http = .{
-            .url = "git+https://github.com/baskingspot/http#1bfe3bffa5542dd9aca292a1c669aaf801342200",
-            .hash = "http-0.8.2-bxrZzSBJGgC-5fdhWl93oTKdCgr8Ww7wpdUoXgNUNGWn",
+            .url = "git+https://github.com/baskingspot/http#ae92729c04a5841617db7dcc9ec5e16bb71e649a",
+            .hash = "http-0.8.2-bxrZzSBJGgD5q3etkOMVRH6-hdwZtHWeyYy8gx5rR9EO",
         },
         // The typed message codec the etcd example uses. Lazy: grpc itself does
         // not depend on it, and a consumer never fetches it.
@@ -25,8 +25,8 @@
         // PEM credentials for the conformance server, at http's TLS revision.
         // Lazy: neither public grpc module needs this direct dependency.
         .tls = .{
-            .url = "https://baskingspot.dev/tls/v0.6.1.tar.gz",
-            .hash = "tls-0.6.1-nf2MKEKAMwCQVl_0J3XFXfWbBTpcBh1obcx5npoFdr6f",
+            .url = "https://baskingspot.dev/tls/v0.9.0.tar.gz",
+            .hash = "tls-0.9.0-nf2MKDpSNQC7-pcDgLDQNVgtv53KKXv2O271xtO_FAmw",
             .lazy = true,
         },
         // The test runner and the bench engine. Lazy: only the root build uses
