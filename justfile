@@ -105,7 +105,7 @@ demo-kitchen:
 demo-etcd:
     #!/usr/bin/env bash
     set -euo pipefail
-    command -v etcd >/dev/null || { echo "etcd is not on PATH; run inside nix develop" >&2; exit 1; }
+    command -v etcd >/dev/null || { echo "etcd is not on PATH; run this in the dev shell" >&2; exit 1; }
     port="${ETCD_PORT:-22379}"
     peer="$((port + 1))"
     data=$(mktemp -d)

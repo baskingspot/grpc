@@ -148,7 +148,7 @@ grpc builds with Zig 0.17.1.
 
 ## Work on it
 
-`nix develop` provides the toolchain, including the conformance runner. `just
+Direnv loads the dev shell from `.envrc`, which provides the toolchain, including the conformance runner. `just
 ci` runs what CI runs. `just test` runs the unit tests through testingx with
 a two-minute timeout, which turns a blocked socket into a failure instead of
 a stall. `just conformance-server-tls` runs the combined server suite, and

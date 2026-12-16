@@ -7,7 +7,7 @@ length-prefixed protobuf messages with the runner over stdin and stdout.
 
 ## Run it
 
-Enter `nix develop` before you run these commands.
+Run these commands in the dev shell.
 
 ```sh
 just conformance       # cleartext client
