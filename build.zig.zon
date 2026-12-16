@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .http = .{
-            .url = "git+https://github.com/baskingspot/http#1ba5c7dfbe708304dba14097f0e8baaab49e52a2",
-            .hash = "http-0.8.2-bxrZzRpIGgATJQRDsvUvr9_QeiOUhGR1o1aXPljmmB6X",
+            .url = "git+https://github.com/baskingspot/http#1bfe3bffa5542dd9aca292a1c669aaf801342200",
+            .hash = "http-0.8.2-bxrZzSBJGgC-5fdhWl93oTKdCgr8Ww7wpdUoXgNUNGWn",
         },
         // The typed message codec the etcd example uses. Lazy: grpc itself does
         // not depend on it, and a consumer never fetches it.
@@ -37,8 +37,8 @@
             .lazy = true,
         },
         .stdx = .{
-            .url = "https://baskingspot.dev/stdx/v0.6.0.tar.gz",
-            .hash = "stdx-0.6.0-CcWegpsXEQBPvqhuSRRDiRjq08s5gXavvTuvoL-Bo3BE",
+            .url = "https://baskingspot.dev/stdx/v0.9.0.tar.gz",
+            .hash = "stdx-0.9.0-CcWegtThFwARvox8LunoU1ss7b8GUI_gb_ci1qrwTxyJ",
         },
         // The evented Io for the integration race's evented arm, pinned to
         // the default branch head. Lazy: only the root build uses it.
