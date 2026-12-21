@@ -238,7 +238,7 @@ pub fn main(init: std.process.Init) !void {
     reply = composeReply(size);
 
     var bench: Bench = .{};
-    const handler = grpc.server.Handler.init(&bench, Bench.handle);
+    const handler: grpc.server.Handler = .init(&bench, Bench.handle);
 
     // Third argument `count`: allocation counting (Counting above).
     if (args.len > 3 and std.mem.eql(u8, args[3], "count")) {

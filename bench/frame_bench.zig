@@ -25,7 +25,7 @@ pub fn benchmarkWalkOneMessage(b: *testingx.B) !void {
 
     var sink: u32 = 0;
     while (try b.loop()) {
-        var walker = grpc.message.Iterator.init(bytes);
+        var walker: grpc.message.Iterator = .init(bytes);
         while (try walker.next()) |found| sink +%= @intCast(found.bytes.len);
     }
     b.keepAlive(sink);
@@ -46,7 +46,7 @@ pub fn benchmarkWalkSixteenMessages(b: *testingx.B) !void {
 
     var sink: u32 = 0;
     while (try b.loop()) {
-        var walker = grpc.message.Iterator.init(bytes);
+        var walker: grpc.message.Iterator = .init(bytes);
         while (try walker.next()) |found| sink +%= @intCast(found.bytes.len);
     }
     b.keepAlive(sink);

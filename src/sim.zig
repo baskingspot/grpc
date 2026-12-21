@@ -29,7 +29,7 @@ pub const Pair = struct {
         };
         try pair.client.init(.{ .allocator = allocator, .max_streams = streams });
         errdefer pair.client.deinit();
-        pair.server = try Session.init(allocator, .{ .role = .server, .max_streams = streams });
+        pair.server = try .init(allocator, .{ .role = .server, .max_streams = streams });
         return pair;
     }
 

@@ -248,7 +248,12 @@ fn runUnary(
 
     const raw_request = request.callRequest();
     const stream = try openCall(&conn, config.allocator, raw_request);
-    var call = try Call.init(config.allocator, stream.call, stream.body, callOptions(raw_request));
+    var call: Call = try .init(
+        config.allocator,
+        stream.call,
+        stream.body,
+        callOptions(raw_request),
+    );
     defer call.deinit();
     call.deadline = deadline;
     try request.writeTo(&call);
@@ -602,7 +607,7 @@ pub const Client = struct {
         }
         const deadline = try absoluteDeadline(self.io, request.timeout);
         const opened = try openCall(&self.conn, self.allocator, request);
-        var call = try Call.init(
+        var call: Call = try .init(
             self.allocator,
             opened.call,
             opened.body,
@@ -874,7 +879,7 @@ pub const ServerStream = struct {
         );
 
         const opened = try openCall(&self.conn, allocator, request);
-        self.call = try Call.init(allocator, opened.call, opened.body, callOptions(request));
+        self.call = try .init(allocator, opened.call, opened.body, callOptions(request));
         self.call.deadline = deadline;
     }
 
@@ -1234,7 +1239,7 @@ test "a unary call over a loopback socket" {
         &listener,
         .{ .body = reply_body, .code = "0" },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const stream = try client_address.connect(testing.io, .{ .mode = .stream });
     var joined = false;
@@ -1287,7 +1292,7 @@ test "captured unary keeps a trailers-only head over a loopback socket" {
         &listener,
         .{ .trailers_only = true, .headers = &fields },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
     var client: Client = undefined;
@@ -1366,7 +1371,7 @@ test "a status whose text does not fit the reply buffer stays a status" {
                 &listener,
                 case.reply,
             );
-            const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+            const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
             const socket = try client_address.connect(testing.io, .{ .mode = .stream });
             var client: Client = undefined;
             try client.init(testing.allocator, testing.io, socket);
@@ -1523,7 +1528,7 @@ test "a server stream yields each message and then the status" {
         &listener,
         .{ .body = reply_buffer[0..reply_len], .code = "0" },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
 
@@ -1568,7 +1573,7 @@ test "Client.step retains unaccepted input across calls" {
     defer calls[0].deinit();
     try client.send(&calls);
 
-    var peer = try h2.Session.init(testing.allocator, .{ .role = .server });
+    var peer: h2.Session = try .init(testing.allocator, .{ .role = .server });
     defer peer.deinit(testing.allocator);
     try testing.expectEqual(writer.buffered().len, peer.receive(writer.buffered()));
     while (try peer.nextEvent(testing.allocator)) |_| {}
@@ -1634,7 +1639,7 @@ test "one connection serves two calls in sequence" {
         &listener,
         .{ .body = reply_body, .code = "0" },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
 
@@ -1684,7 +1689,7 @@ test "two calls in flight on one connection" {
         &listener,
         .{ .body = reply_body, .code = "0" },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
 
@@ -1759,7 +1764,7 @@ test "a client over an injected reader and writer pair" {
         &listener,
         .{ .body = reply_body, .code = "0" },
     );
-    const thread = try std.Thread.spawn(.{}, sim.Server.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, sim.Server.run, .{&server});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
     var socket_closed = false;
@@ -2154,7 +2159,7 @@ fn lateDataAfterExpiry(retain_expired: bool) !void {
     defer for (&calls) |*call| call.deinit();
     try client.send(&calls);
     calls[0].abandon(.deadline_exceeded, "");
-    var peer = try h2.Session.init(testing.allocator, .{ .role = .server });
+    var peer: h2.Session = try .init(testing.allocator, .{ .role = .server });
     defer peer.deinit(testing.allocator);
     try testing.expectEqual(writer.buffered().len, peer.receive(writer.buffered()));
     while (try peer.nextEvent(testing.allocator)) |_| {}

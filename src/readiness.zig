@@ -176,7 +176,7 @@ pub const Session = struct {
         const index = slot orelse return error.TooManyCalls;
 
         const opened = try client.openCall(&self.conn, self.allocator, request);
-        self.calls[index] = try Call.init(
+        self.calls[index] = try .init(
             self.allocator,
             opened.call,
             opened.body,

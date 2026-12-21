@@ -73,7 +73,7 @@ pub fn parse(bytes: []const u8) Error!Timeout {
 /// error, so a request without a usable budget behaves as one with none.
 pub fn deadline(raw: ?[]const u8, now: time.Timestamp) time.Timestamp.Error!time.OptionalTimestamp {
     const parsed = parse(raw orelse return .none) catch return .none;
-    const budget = time.Duration.fromNanoseconds(parsed.toNanos());
+    const budget: time.Duration = .fromNanoseconds(parsed.toNanos());
     return .init(try now.add(budget));
 }
 

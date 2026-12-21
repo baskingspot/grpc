@@ -811,7 +811,7 @@ test "our client calls our server" {
         .listener = &listener,
         .handler = Handler.init(&app, App.handle),
     };
-    const thread = try std.Thread.spawn(.{}, Thread.run, .{&thread_state});
+    const thread: std.Thread = try .spawn(.{}, Thread.run, .{&thread_state});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
     var client: client_mod.Client = undefined;
@@ -898,7 +898,7 @@ test "our client calls our server with every registry codec" {
         };
 
         const server_stream = listener.accept(testing.io) catch unreachable;
-        const thread = try std.Thread.spawn(.{}, Thread.run, .{server_stream});
+        const thread: std.Thread = try .spawn(.{}, Thread.run, .{server_stream});
 
         var reply: [256]u8 = undefined;
         const response = try client.unary(.{
@@ -950,7 +950,7 @@ test "an unknown grpc-encoding answers UNIMPLEMENTED with the accept list" {
     };
 
     const server_stream = listener.accept(testing.io) catch unreachable;
-    const thread = try std.Thread.spawn(.{}, Thread.run, .{server_stream});
+    const thread: std.Thread = try .spawn(.{}, Thread.run, .{server_stream});
 
     var reply: [256]u8 = undefined;
     const response = try client.unary(.{
@@ -1020,7 +1020,7 @@ test "captured unary keeps metadata and details past the call" {
         .listener = &listener,
         .handler = Handler.init(&app, App.handle),
     };
-    const thread = try std.Thread.spawn(.{}, Thread.run, .{&thread_state});
+    const thread: std.Thread = try .spawn(.{}, Thread.run, .{&thread_state});
 
     const socket = try client_address.connect(testing.io, .{ .mode = .stream });
     var client: client_mod.Client = undefined;
@@ -1131,7 +1131,7 @@ test "the readiness server answers our client" {
     defer server.deinit();
 
     var runner: Runner = .{ .server = &server };
-    const thread = try std.Thread.spawn(.{}, Runner.run, .{&runner});
+    const thread: std.Thread = try .spawn(.{}, Runner.run, .{&runner});
     var joined = false;
     defer if (!joined) {
         server.requestStop();
@@ -1501,7 +1501,7 @@ test "an incremental stream retains every prefix and body byte across Pending" {
     var source: ByteSource = .{ .bytes = buffer[0 .. first.len + second.len] };
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     exchange.request_body = source.source();
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     var count: u32 = 0;
     var pending_count: u32 = 0;
     while (true) {
@@ -1554,7 +1554,7 @@ test "a stream decodes compressed messages from the head's named codec" {
             .value = codec.name,
         }});
         exchange.request_body = source.source();
-        var stream = try Stream.init(testing.io, &exchange);
+        var stream: Stream = try .init(testing.io, &exchange);
         const found = (try streamNextReady(&stream)) orelse return error.TestUnexpectedResult;
         try testing.expect(!found.compressed);
         try testing.expectEqualStrings("hello stream", found.bytes);
@@ -1574,7 +1574,7 @@ test "a stream refuses a compressed frame under identity and an unknown encoding
         var source: ByteSource = .{ .bytes = framed };
         var exchange = testExchange(arena.allocator(), .POST, &.{});
         exchange.request_body = source.source();
-        var stream = try Stream.init(testing.io, &exchange);
+        var stream: Stream = try .init(testing.io, &exchange);
         try testing.expectError(error.CompressedUnderIdentity, streamNextReady(&stream));
         try testing.expectError(error.CompressedUnderIdentity, stream.next());
     }
@@ -1587,7 +1587,7 @@ test "a stream refuses a compressed frame under identity and an unknown encoding
             .value = "br",
         }});
         exchange.request_body = source.source();
-        var stream = try Stream.init(testing.io, &exchange);
+        var stream: Stream = try .init(testing.io, &exchange);
         try testing.expectError(error.UnsupportedEncoding, streamNextReady(&stream));
         try testing.expectError(error.UnsupportedEncoding, stream.next());
     }
@@ -1615,7 +1615,7 @@ test "a stream bounds a compressed message by the plaintext limit" {
         .value = "gzip",
     }});
     exchange.request_body = source.source();
-    var stream = try Stream.initLimited(testing.io, &exchange, 32);
+    var stream: Stream = try .initLimited(testing.io, &exchange, 32);
     try testing.expectError(error.TooLarge, streamNextReady(&stream));
     try testing.expectError(error.TooLarge, stream.next());
 }
@@ -1637,7 +1637,7 @@ test "an incremental stream rejects truncation invalid flags and oversized heade
         var source: ByteSource = .{ .bytes = case.bytes };
         var exchange = testExchange(arena.allocator(), .POST, &.{});
         exchange.request_body = source.source();
-        var stream = try Stream.init(testing.io, &exchange);
+        var stream: Stream = try .init(testing.io, &exchange);
         stream.message_limit = case.limit;
         while (true) {
             _ = stream.next() catch |err| switch (err) {
@@ -1794,7 +1794,7 @@ test "ServerStream.next yields data before the server can send its trailers" {
         .{ .allocator = testing.allocator, .max_connections = 1 },
     );
     defer server.deinit();
-    const thread = try std.Thread.spawn(.{}, Runner.run, .{&server});
+    const thread: std.Thread = try .spawn(.{}, Runner.run, .{&server});
     defer {
         app.released.store(true, .release);
         server.requestStop();
@@ -1983,7 +1983,7 @@ test "send keeps an exact cursor across partial prefixes and stalls" {
     var sink: SlowSink = .{};
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
 
     var caller = "hello".*;
     sink.allow = 3;
@@ -2022,7 +2022,7 @@ test "flush reports zero accepted bytes as Pending and resumes" {
     var sink: SlowSink = .{};
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try stream.send("ab", false);
     try testing.expectEqual(@as(usize, 7), stream.unsent());
     try testing.expectError(error.Pending, stream.flush());
@@ -2040,7 +2040,7 @@ test "send rejects a body above send_limit and keeps the queued message" {
     var sink: SlowSink = .{};
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try testing.expectEqual(message.default_limit, stream.send_limit);
     stream.send_limit = 3;
     try stream.send("abc", false);
@@ -2057,7 +2057,7 @@ test "raw write stays a plain byte sink beside send" {
     var sink: SlowSink = .{ .allow = 2 };
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try testing.expectEqual(@as(usize, 2), try stream.write("abcd"));
     try testing.expectEqual(@as(usize, 0), try stream.write("cd"));
     try testing.expectEqual(@as(usize, 0), stream.unsent());
@@ -2070,7 +2070,7 @@ test "finish waits for queued output, then sends trailers once" {
     var sink: SlowSink = .{};
     var exchange = testExchange(arena.allocator(), .POST, &.{});
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try stream.send("ab", false);
     try testing.expectError(error.WouldBlock, stream.finish(Status.init(.ok), &.{}, &.{}));
     sink.allow = 3;
@@ -2095,7 +2095,7 @@ test "an expired finish drops an unstarted message as DEADLINE_EXCEEDED" {
         .{ .name = "grpc-timeout", .value = "0n" },
     });
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try stream.send("ab", false);
     try stream.finish(Status.init(.ok), &.{}, &.{});
     try testing.expectEqualStrings("4", sink.code);
@@ -2111,7 +2111,7 @@ test "an expired finish keeps an explicit error status" {
         .{ .name = "grpc-timeout", .value = "0n" },
     });
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try stream.send("ab", false);
     try stream.finish(Status.init(.not_found), &.{}, &.{});
     try testing.expectEqualStrings("5", sink.code);
@@ -2126,7 +2126,7 @@ test "an expired finish resets after part of a message was sent" {
         .{ .name = "grpc-timeout", .value = "0n" },
     });
     sink.install(&exchange);
-    var stream = try Stream.init(testing.io, &exchange);
+    var stream: Stream = try .init(testing.io, &exchange);
     try stream.send("ab", false);
     try testing.expectEqual(@as(usize, 5), stream.unsent());
     try stream.finish(Status.init(.ok), &.{}, &.{});

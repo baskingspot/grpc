@@ -239,7 +239,7 @@ pub fn main(init: std.process.Init) !void {
     print("readiness server on {s} (one thread)\n", .{authority});
 
     var runner: ServerThread = .{ .server = &server };
-    const thread = try std.Thread.spawn(.{}, ServerThread.run, .{&runner});
+    const thread: std.Thread = try .spawn(.{}, ServerThread.run, .{&runner});
     var joined = false;
     defer if (!joined) {
         server.requestStop();

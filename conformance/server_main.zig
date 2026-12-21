@@ -861,7 +861,7 @@ test "full-duplex supplied details follow the actual response phase" {
         var output: TestOutput = .{ .body = .init(arena.allocator()) };
         var exchange = output.exchange(arena.allocator());
         exchange.request.head.path = "/test/BidiStream";
-        var stream = try grpc.server.Stream.init(testing.io, &exchange);
+        var stream: grpc.server.Stream = try .init(testing.io, &exchange);
         var state: StreamingApp.State = .{
             .definition = .{ .err = .{
                 .code = 10,
@@ -1231,7 +1231,7 @@ test "a later deadline preserves sent messages and a blocked write retains its t
     defer arena.deinit();
     var output: TestOutput = .{ .body = .init(arena.allocator()), .credit = 2 };
     var exchange = output.exchange(arena.allocator());
-    var stream = try grpc.server.Stream.init(testing.io, &exchange);
+    var stream: grpc.server.Stream = try .init(testing.io, &exchange);
     var app: App = .{};
     var state: StreamingApp.State = .{
         .input_complete = true,
@@ -1275,7 +1275,7 @@ test "a blocked deadline trailer waits for credit without another expired timer"
     var output: TestOutput = .{ .body = .init(arena.allocator()), .block_end = true };
     var exchange = output.exchange(arena.allocator());
     exchange.request.head.headers = .{ .items = &.{.{ .name = "grpc-timeout", .value = "0n" }} };
-    var stream = try grpc.server.Stream.init(testing.io, &exchange);
+    var stream: grpc.server.Stream = try .init(testing.io, &exchange);
     var app: App = .{};
     var state: StreamingApp.State = .{};
     try testing.expect(stream.deadline.get() != null);
@@ -1324,7 +1324,7 @@ test "configured unlimited and large limits replace the stream default before it
             .next = Source.next,
             .close = Source.close,
         } };
-        var stream = try grpc.server.Stream.init(testing.io, &exchange);
+        var stream: grpc.server.Stream = try .init(testing.io, &exchange);
         const deadline = stream.deadline;
         var app: StreamingApp = .{ .app = .{ .limit = limit } };
         if (limit == 64) {
@@ -1351,7 +1351,7 @@ test "a blocked final response head cannot rearm an observed RPC deadline" {
         .{ .name = "grpc-timeout", .value = "0n" },
     } };
     var app: StreamingApp = .{ .app = .{} };
-    var adapter = grpc.server.Adapter.initStreaming(
+    var adapter: grpc.server.Adapter = .initStreaming(
         testing.io,
         grpc.server.StreamingHandler.init(&app, StreamingApp.handle),
     );
@@ -1377,7 +1377,7 @@ test "expiry resets a partial frame but finishes cleanly before or after whole f
         defer arena.deinit();
         var output: TestOutput = .{ .body = .init(arena.allocator()), .credit = credit };
         var exchange = output.exchange(arena.allocator());
-        var stream = try grpc.server.Stream.init(testing.io, &exchange);
+        var stream: grpc.server.Stream = try .init(testing.io, &exchange);
         var app: App = .{};
         var state: StreamingApp.State = .{
             .input_complete = true,
