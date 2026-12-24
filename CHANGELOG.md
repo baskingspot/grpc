@@ -5,6 +5,11 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `server.Options.read_buffer_bytes`, `write_buffer_bytes` and `session` size
+  each connection's buffers.
+
 ### Changed
 
 - Public data structs name their constructor and require every field:

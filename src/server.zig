@@ -156,6 +156,12 @@ pub const Options = struct {
     /// each message frame and the plaintext a compressed message may expand
     /// to. A message past it answers RESOURCE_EXHAUSTED.
     message_limit: u32 = message.default_limit,
+    /// Each connection's transport read and write buffers.
+    read_buffer_bytes: usize = 16 * 1024,
+    write_buffer_bytes: usize = 16 * 1024,
+    /// HTTP/2 settings and the session's own buffers: header blocks and HPACK
+    /// tables, about 90 KiB per connection at the defaults.
+    session: http.h2.session.Options = .{ .role = .server },
 };
 
 /// What a caller that owns its own transport loop hands to http's engines. The
@@ -609,9 +615,9 @@ fn serveConnectionAdapter(
 ) !void {
     defer stream.close(io);
 
-    const read_buffer = try options.allocator.alloc(u8, 16 * 1024);
+    const read_buffer = try options.allocator.alloc(u8, options.read_buffer_bytes);
     defer options.allocator.free(read_buffer);
-    const write_buffer = try options.allocator.alloc(u8, 16 * 1024);
+    const write_buffer = try options.allocator.alloc(u8, options.write_buffer_bytes);
     defer options.allocator.free(write_buffer);
 
     var conn_adapter = adapter;
@@ -621,6 +627,7 @@ fn serveConnectionAdapter(
         .write_buffer = write_buffer,
         .max_streams = options.max_streams,
         .common = .{ .body_bytes = options.body_bytes },
+        .session = options.session,
         .body_mode = switch (adapter.handler) {
             .buffered => .buffered,
             .streaming => .stream,
