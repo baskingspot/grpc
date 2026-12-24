@@ -28,6 +28,9 @@ All notable changes to grpc are recorded here. The format follows
   again. tls v0.5 made `native` its default backend, and native rejects the
   runner's RSA key with `error.RsaUnsupported`, so the server exited before it
   reported an address and every TLS server-mode case failed.
+- `message_limit` bounds every request message frame, answering
+  RESOURCE_EXHAUSTED past it; buffered servers used to frame a fixed 4 MiB
+  whatever the limit.
 
 ## [0.3.3] - 2026-11-23
 

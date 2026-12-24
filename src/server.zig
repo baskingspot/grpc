@@ -151,10 +151,10 @@ pub const Options = struct {
     /// by the engine before the handler sees it.
     body_bytes: usize = 64 * 1024,
     max_streams: u16 = 64,
-    /// The largest one request message may decode to. The wire body cap in
-    /// `body_bytes` bounds the compressed bytes; this bounds the plaintext a
-    /// compressed message may expand to, and a message that decodes past it
-    /// answers RESOURCE_EXHAUSTED. The default matches the message frame's.
+    /// The largest one request message may be on the wire or decode to. The
+    /// wire body cap in `body_bytes` bounds the compressed bytes; this bounds
+    /// each message frame and the plaintext a compressed message may expand
+    /// to. A message past it answers RESOURCE_EXHAUSTED.
     message_limit: u32 = message.default_limit,
 };
 
@@ -337,6 +337,11 @@ pub const Errors = struct {
     pub const malformed: Status = .{
         .code = .internal,
         .message = "malformed request message",
+    };
+    /// A message frame, or its plaintext, past `Options.message_limit`.
+    pub const too_large: status.Status = .{
+        .code = .resource_exhausted,
+        .message = "request message too large",
     };
 };
 
@@ -649,14 +654,17 @@ fn dispatch(
     // Every message the client sent, in wire order. The engine buffered the
     // whole body, so a client stream arrives complete; a unary handler that
     // wants exactly one checks for it itself.
-    var walker: message.Iterator = .init(exchange.request.body);
+    var walker: message.Iterator = .initLimited(exchange.request.body, message_limit);
     // Up to four messages ride the stack: the handler consumes the list
     // before this frame returns, so a unary call pays no arena bump for the
     // walk, and only a stream longer than four messages spills to the arena.
     var stack_messages: [4]Message = undefined;
     var request_messages: std.ArrayList(Message) = .initBuffer(&stack_messages);
     while (true) {
-        const next = walker.next() catch return answer(exchange, .empty(), Errors.malformed);
+        const next = walker.next() catch |err| return answer(exchange, .empty(), switch (err) {
+            error.TooLarge => Errors.too_large,
+            else => Errors.malformed,
+        });
         const found = next orelse break;
         if (codec) |active| {
             // An uncompressed frame under a named codec is allowed and passes
@@ -2222,4 +2230,120 @@ test "a streaming adapter resets an expired partial message once" {
     try testing.expectEqual(@as(u32, 0), sink.ends);
     try engine.vtable.handle(engine.ptr, &exchange);
     try testing.expectEqual(@as(u32, 1), fixture.calls);
+}
+
+/// Answers every call with "ok" and counts the calls that reached it.
+const CountingApp = struct {
+    calls: std.atomic.Value(u32) = .init(0),
+
+    fn handle(self: *CountingApp, _: Request, response: *Response) anyerror!void {
+        _ = self.calls.fetchAdd(1, .monotonic);
+        response.messages = &.{"ok"};
+    }
+};
+
+/// One connection served on a thread, with the options a test picks.
+const OneConnection = struct {
+    options: Options,
+    app: CountingApp = .{},
+    listener: Io.net.Server = undefined,
+    client_address: Io.net.IpAddress = undefined,
+    thread: std.Thread = undefined,
+    done: std.atomic.Value(bool) = .init(false),
+    result: ?anyerror = null,
+
+    fn start(self: *OneConnection) !void {
+        const address: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
+        self.listener = try address.listen(testing.io, .{ .mode = .stream, .reuse_address = true });
+        self.client_address = address;
+        self.client_address.setPort(self.listener.socket.address.getPort());
+        self.thread = try std.Thread.spawn(.{}, run, .{self});
+    }
+
+    fn run(self: *OneConnection) void {
+        defer self.done.store(true, .release);
+        const stream = self.listener.accept(testing.io) catch |err| {
+            self.result = err;
+            return;
+        };
+        const handler: Handler = .init(&self.app, CountingApp.handle);
+        serveConnection(testing.io, stream, handler, self.options) catch |err| {
+            self.result = err;
+        };
+    }
+
+    fn connect(self: *OneConnection, client: *client_mod.Client) !void {
+        const socket = try self.client_address.connect(testing.io, .{ .mode = .stream });
+        try client.init(testing.allocator, testing.io, socket);
+    }
+
+    /// Whether the server returned within `limit`.
+    fn finishes(self: *OneConnection, limit: Io.Duration) !bool {
+        const until = Io.Timestamp.now(testing.io, .awake).addDuration(limit);
+        while (!self.done.load(.acquire)) {
+            if (Io.Timestamp.now(testing.io, .awake).nanoseconds >= until.nanoseconds) return false;
+            try testing.io.sleep(.fromMilliseconds(5), .awake);
+        }
+        return true;
+    }
+
+    fn join(self: *OneConnection) void {
+        self.thread.join();
+        self.listener.deinit(testing.io);
+    }
+};
+
+/// Only the status survives: the reply bytes live in this frame.
+fn callWith(
+    client: *client_mod.Client,
+    bytes: []const u8,
+    codec: ?*const compression.Codec,
+) !status.Status {
+    var reply: [64]u8 = undefined;
+    const response = try client.unary(.{
+        .authority = "127.0.0.1",
+        .service = "helloworld.Greeter",
+        .method = "SayHello",
+        .message = bytes,
+        .encoding_codec = codec,
+    }, &reply);
+    return .init(response.status.code);
+}
+
+test "message_limit bounds an uncompressed message too" {
+    var server: OneConnection = .{ .options = .{
+        .allocator = testing.allocator,
+        .message_limit = 1024,
+    } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const big: [2048]u8 = @splat('x');
+    const outcome = try callWith(&client, &big, null);
+    client.deinit();
+    server.join();
+    try testing.expectEqual(status.Code.resource_exhausted, outcome.code);
+    try testing.expectEqual(@as(u32, 0), server.app.calls.load(.monotonic));
+}
+
+test "message_limit above the frame default admits a larger message" {
+    const limit: u32 = message.default_limit + 1024 * 1024;
+    var server: OneConnection = .{ .options = .{
+        .allocator = testing.allocator,
+        .message_limit = limit,
+        .body_bytes = limit + message.prefix_len,
+    } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const big = try testing.allocator.alloc(u8, message.default_limit + 16);
+    defer testing.allocator.free(big);
+    @memset(big, 'x');
+    const outcome = try callWith(&client, big, null);
+    client.deinit();
+    server.join();
+    try testing.expectEqual(status.Code.ok, outcome.code);
+    try testing.expectEqual(@as(u32, 1), server.app.calls.load(.monotonic));
 }
