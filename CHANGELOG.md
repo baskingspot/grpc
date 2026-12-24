@@ -31,6 +31,8 @@ All notable changes to grpc are recorded here. The format follows
 - `message_limit` bounds every request message frame, answering
   RESOURCE_EXHAUSTED past it; buffered servers used to frame a fixed 4 MiB
   whatever the limit.
+- A compressed request message no longer allocates a whole `message_limit`
+  plaintext buffer: it starts small and doubles up to the limit.
 
 ## [0.3.3] - 2026-11-23
 

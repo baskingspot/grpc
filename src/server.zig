@@ -345,6 +345,38 @@ pub const Errors = struct {
     };
 };
 
+/// The plaintext buffer a compressed message starts with. Most messages fit,
+/// so a small one does not cost a whole `limit`; a larger one retries at twice
+/// the size, up to `limit`.
+fn firstPlainLen(compressed_len: usize, limit: u32) usize {
+    return @min(limit, @max(64 * 1024, compressed_len *| 8));
+}
+
+/// Decode `bytes` into `arena`, growing the buffer until the plaintext fits or
+/// passes `limit`. A retry first frees the last attempt, which an arena
+/// reclaims because it is the latest allocation.
+fn decodeGrowing(
+    arena: Allocator,
+    codec: *const compression.Codec,
+    bytes: []const u8,
+    limit: u32,
+) (compression.DecodeError || Allocator.Error)![]u8 {
+    var len = firstPlainLen(bytes.len, limit);
+    while (true) {
+        const plain = try arena.alloc(u8, len);
+        const decoded = codec.decode(bytes, plain) catch |err| switch (err) {
+            error.BufferTooSmall => {
+                arena.free(plain);
+                if (len >= limit) return error.BufferTooSmall;
+                len = @min(limit, len *| 2);
+                continue;
+            },
+            error.DecodeFailed => return error.DecodeFailed,
+        };
+        return plain[0..decoded];
+    }
+}
+
 // ast-grep-ignore: public-struct-field-default -- options bag; defaults are the policy
 pub const ReadinessOptions = struct {
     allocator: Allocator,
@@ -676,16 +708,17 @@ fn dispatch(
                 });
                 continue;
             }
-            const plain = exchange.arena.alloc(u8, message_limit) catch
-                return answer(exchange, .empty(), .{
+            const plain = decodeGrowing(
+                exchange.arena,
+                active,
+                found.bytes,
+                message_limit,
+            ) catch |err| switch (err) {
+                error.OutOfMemory => return answer(exchange, .empty(), .{
                     .code = .internal,
                     .message = "out of memory",
-                });
-            const decoded = active.decode(found.bytes, plain) catch |err| switch (err) {
-                error.BufferTooSmall => return answer(exchange, .empty(), .{
-                    .code = .resource_exhausted,
-                    .message = "request message too large",
                 }),
+                error.BufferTooSmall => return answer(exchange, .empty(), Errors.too_large),
                 error.DecodeFailed => return answer(exchange, .empty(), .{
                     .code = .internal,
                     .message = "compressed request message did not decode",
@@ -693,7 +726,7 @@ fn dispatch(
             };
             try request_messages.append(exchange.arena, .{
                 .compressed = false,
-                .bytes = plain[0..decoded],
+                .bytes = plain,
             });
         } else if (found.compressed) {
             return answer(exchange, .empty(), .{
@@ -2346,4 +2379,56 @@ test "message_limit above the frame default admits a larger message" {
     server.join();
     try testing.expectEqual(status.Code.ok, outcome.code);
     try testing.expectEqual(@as(u32, 1), server.app.calls.load(.monotonic));
+}
+
+test "a small compressed message does not take a message_limit buffer" {
+    var counting = std.testing.FailingAllocator.init(testing.allocator, .{});
+    var server: OneConnection = .{ .options = .{ .allocator = counting.allocator() } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const outcome = try callWith(&client, "compress me, i am small", &compression.gzip);
+    client.deinit();
+    server.join();
+    try testing.expectEqual(status.Code.ok, outcome.code);
+    // Everything the connection allocated, from accept to close.
+    try testing.expect(counting.allocated_bytes < 1024 * 1024);
+}
+
+test "a compressed message past the first plaintext buffer decodes on a retry" {
+    var server: OneConnection = .{ .options = .{ .allocator = testing.allocator } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    // Compresses to far less than an eighth of 64 KiB, so the first buffer is 64 KiB.
+    const plain = try testing.allocator.alloc(u8, 300 * 1024);
+    defer testing.allocator.free(plain);
+    @memset(plain, 'x');
+    const outcome = try callWith(&client, plain, &compression.gzip);
+    client.deinit();
+    server.join();
+    try testing.expectEqual(status.Code.ok, outcome.code);
+    try testing.expectEqual(@as(u32, 1), server.app.calls.load(.monotonic));
+}
+
+test "a compressed message that decodes past message_limit answers RESOURCE_EXHAUSTED" {
+    const limit: u32 = 100 * 1024;
+    var server: OneConnection = .{ .options = .{
+        .allocator = testing.allocator,
+        .message_limit = limit,
+    } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const plain = try testing.allocator.alloc(u8, limit + 1);
+    defer testing.allocator.free(plain);
+    @memset(plain, 'x');
+    const outcome = try callWith(&client, plain, &compression.gzip);
+    client.deinit();
+    server.join();
+    try testing.expectEqual(status.Code.resource_exhausted, outcome.code);
+    try testing.expectEqual(@as(u32, 0), server.app.calls.load(.monotonic));
 }
