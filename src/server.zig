@@ -162,7 +162,21 @@ pub const Options = struct {
     /// HTTP/2 settings and the session's own buffers: header blocks and HPACK
     /// tables, about 90 KiB per connection at the defaults.
     session: http.h2.session.Options = .{ .role = .server },
+    /// Wake it to drain every connection served with it: GOAWAY, the calls in
+    /// flight finish, then the connection closes.
+    drain: ?Drain = null,
+    /// How long a drain waits for the calls in flight. Zero waits for them.
+    drain_timeout: Io.Duration = .fromSeconds(5),
+    /// Zero disables each of these. Idleness (no call in flight) and age drain
+    /// the connection; a late request head or body closes it.
+    idle_timeout: Io.Duration = .zero,
+    head_timeout: Io.Duration = .zero,
+    body_timeout: Io.Duration = .zero,
+    total_timeout: Io.Duration = .zero,
 };
+
+/// The drain signal for `Options.drain`: one `wake` drains every connection.
+pub const Drain = h2_engine.direct.Drain;
 
 /// What a caller that owns its own transport loop hands to http's engines. The
 /// TLS readiness engines in `http.tls` take an engine handler, so a TLS gRPC
@@ -632,6 +646,12 @@ fn serveConnectionAdapter(
             .buffered => .buffered,
             .streaming => .stream,
         },
+        .drain_fd = if (options.drain) |drain| .init(drain.read_fd) else .none,
+        .drain_timeout = options.drain_timeout,
+        .idle_timeout = options.idle_timeout,
+        .head_timeout = options.head_timeout,
+        .body_timeout = options.body_timeout,
+        .total_timeout = options.total_timeout,
     });
 }
 
@@ -2348,6 +2368,40 @@ fn callWith(
         .encoding_codec = codec,
     }, &reply);
     return .init(response.status.code);
+}
+
+test "a drain ends serveConnection with its client still connected" {
+    var drain: Drain = try .init();
+    defer drain.deinit();
+    var server: OneConnection = .{ .options = .{ .allocator = testing.allocator, .drain = drain } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const first = try callWith(&client, "ping", null);
+    try testing.expectEqual(status.Code.ok, first.code);
+
+    drain.wake();
+    const finished = try server.finishes(.fromSeconds(3));
+    client.deinit();
+    server.join();
+    try testing.expect(finished);
+    try testing.expect(server.result == null);
+}
+
+test "idle_timeout ends serveConnection with a client that makes no call" {
+    var server: OneConnection = .{ .options = .{
+        .allocator = testing.allocator,
+        .idle_timeout = .fromMilliseconds(50),
+    } };
+    try server.start();
+    var client: client_mod.Client = undefined;
+    try server.connect(&client);
+
+    const finished = try server.finishes(.fromSeconds(3));
+    client.deinit();
+    server.join();
+    try testing.expect(finished);
 }
 
 test "message_limit bounds an uncompressed message too" {

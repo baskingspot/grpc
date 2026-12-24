@@ -9,6 +9,9 @@ All notable changes to grpc are recorded here. The format follows
 
 - `server.Options.read_buffer_bytes`, `write_buffer_bytes` and `session` size
   each connection's buffers.
+- `server.Options.drain` with `server.Drain`, plus `drain_timeout`,
+  `idle_timeout`, `total_timeout`, `head_timeout` and `body_timeout`, as
+  `ReadinessOptions` has.
 
 ### Changed
 
