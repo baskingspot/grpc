@@ -864,7 +864,7 @@ test "our client calls our server with every registry codec" {
                 response.status = .{ .code = .internal, .message = "one message, please" };
                 return;
             }
-            response.messages = &.{request.messages[0].bytes};
+            response.messages = try request.arena.dupe([]const u8, &.{request.messages[0].bytes});
         }
     };
 
