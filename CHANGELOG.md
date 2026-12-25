@@ -5,6 +5,14 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `server.Options.read_buffer_bytes`, `write_buffer_bytes` and `session` size
+  each connection's buffers.
+- `server.Options.drain` with `server.Drain`, plus `drain_timeout`,
+  `idle_timeout`, `total_timeout`, `head_timeout` and `body_timeout`, as
+  `ReadinessOptions` has.
+
 ### Changed
 
 - Public data structs name their constructor and require every field:
@@ -28,6 +36,11 @@ All notable changes to grpc are recorded here. The format follows
   again. tls v0.5 made `native` its default backend, and native rejects the
   runner's RSA key with `error.RsaUnsupported`, so the server exited before it
   reported an address and every TLS server-mode case failed.
+- `message_limit` bounds every request message frame, answering
+  RESOURCE_EXHAUSTED past it; buffered servers used to frame a fixed 4 MiB
+  whatever the limit.
+- A compressed request message no longer allocates a whole `message_limit`
+  plaintext buffer: it starts small and doubles up to the limit.
 
 ## [0.3.3] - 2026-11-23
 

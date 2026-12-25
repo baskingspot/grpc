@@ -4,9 +4,10 @@
     .fingerprint = 0x2b44e58cb7e473b7, // Changing this has security and trust implications.
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
+        // Temporary: move to baskingspot/http once its drain support merges.
         .http = .{
-            .url = "git+https://github.com/baskingspot/http#ae92729c04a5841617db7dcc9ec5e16bb71e649a",
-            .hash = "http-0.8.2-bxrZzSBJGgD5q3etkOMVRH6-hdwZtHWeyYy8gx5rR9EO",
+            .url = "git+https://github.com/zig-o11y/http#92d39bb17decbc242947e919602c4e24f480e86e",
+            .hash = "http-0.8.2-bxrZzTSTGgBklsU15aVtWsOUQvN1KBAgBMVQg1a53E2k",
         },
         // The typed message codec the etcd example uses. Lazy: grpc itself does
         // not depend on it, and a consumer never fetches it.
