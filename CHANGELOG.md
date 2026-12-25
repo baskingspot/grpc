@@ -24,6 +24,8 @@ All notable changes to grpc are recorded here. The format follows
 
 ### Fixed
 
+- grpc compiles again: the `http` pin moves to the commit that uses `stdx
+  v0.10.0`, the version grpc already uses.
 - The conformance TLS server signs with the credentials the runner supplies
   again. tls v0.5 made `native` its default backend, and native rejects the
   runner's RSA key with `error.RsaUnsupported`, so the server exited before it
