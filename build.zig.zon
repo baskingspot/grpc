@@ -5,8 +5,8 @@
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .http = .{
-            .url = "git+https://github.com/baskingspot/http#162808705b48b9a2d87b4faa031f1835ac82409d",
-            .hash = "http-0.8.2-bxrZzfhSGgAgLju6Jcsn1PkfLNaZgmk8gMyIWZtKn-UR",
+            .url = "git+https://github.com/baskingspot/http#99ecd940261a92ce9f842f57307247faee2204d5",
+            .hash = "http-0.8.2-bxrZzfhSGgDD_syXVZvp0tcWcxYjTGwvht-ohVmji-1C",
         },
         // The typed message codec the etcd example uses. Lazy: grpc itself does
         // not depend on it, and a consumer never fetches it.
