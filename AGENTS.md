@@ -20,7 +20,6 @@ A repo that must also build on the previous release follows the dual-version pat
 - Constructors are named, never a bare `.{}`: a type either carries a `pub const init`/`empty`/`zero` with the defaults spelled out, or a `pub fn init(...)` when there are variables to set. The fields stay required, so a bare `.{}` or a partial literal does not compile. An options bag is the one exception: a `Config`/`Options` struct a caller passes to a function or a type constructor keeps its field defaults, whether the value is comptime or runtime, because the call site overrides one knob and leaves the rest, with `// ast-grep-ignore: public-struct-field-default -- options bag: call sites override one knob` between its doc comment and its declaration.
 - A dependency a user does not need is lazy. Call `b.lazyDependency`, and put every use that needs a value inside `if (dep) |d| { ... }`. The first configure pass returns null, and the build runner fetches the package after it. An unwrap outside that block panics, and it reads as a broken build script. A warm `zig-pkg` hides this, so check with `rm -rf zig-pkg .zig-cache && zig build test`.
 - This repo's GitHub settings come from `baskingspot/.github`, with `just settings`. Do not change them by hand.
-- To graduate the project, follow the `baskingspot-new-repo` skill: logos, a real README, and the audit passing.
 
 ## Integration bench
 
