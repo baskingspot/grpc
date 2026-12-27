@@ -111,7 +111,7 @@ Not implemented:
 Fetch the release:
 
 ```sh
-zig fetch --save https://baskingspot.dev/grpc/v0.3.3.tar.gz
+zig fetch --save https://baskingspot.dev/grpc/v0.4.0.tar.gz
 ```
 
 Then in `build.zig`:

@@ -5,6 +5,8 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-27
+
 ### Changed
 
 - Public data structs name their constructor and require every field:
