@@ -27,6 +27,7 @@ const Call = @import("Call.zig");
 const client_mod = @import("client.zig");
 const compression = @import("compression.zig");
 const message = @import("message.zig");
+const decode = @import("server/decode.zig");
 const status = @import("status.zig");
 const Status = status.Status;
 const timeout = @import("timeout.zig");
@@ -151,10 +152,10 @@ pub const Options = struct {
     /// by the engine before the handler sees it.
     body_bytes: usize = 64 * 1024,
     max_streams: u16 = 64,
-    /// The largest one request message may decode to. The wire body cap in
-    /// `body_bytes` bounds the compressed bytes; this bounds the plaintext a
-    /// compressed message may expand to, and a message that decodes past it
-    /// answers RESOURCE_EXHAUSTED. The default matches the message frame's.
+    /// The largest one request message may be on the wire or decode to.
+    /// `body_bytes` bounds the complete body; this bounds each message and
+    /// the plaintext a compressed message may expand to. A message past it
+    /// answers RESOURCE_EXHAUSTED.
     message_limit: u32 = message.default_limit,
 };
 
@@ -174,8 +175,7 @@ pub const Adapter = struct {
         buffered: struct { io: Io, handler: Handler },
         streaming: struct { io: Io, handler: StreamingHandler },
     },
-    /// The per-message plaintext bound from `Options`. `dispatch` decodes
-    /// compressed request messages against it.
+    /// The per-message wire and plaintext bound from `Options`.
     message_limit: u32,
 
     pub fn init(io: Io, handler_value: Handler) Adapter {
@@ -185,7 +185,7 @@ pub const Adapter = struct {
         };
     }
 
-    /// `init` with the server's per-message plaintext bound.
+    /// `init` with the server's per-message wire and plaintext bound.
     pub fn initLimited(io: Io, handler_value: Handler, message_limit: u32) Adapter {
         return .{
             .handler = .{ .buffered = .{ .io = io, .handler = handler_value } },
@@ -200,7 +200,7 @@ pub const Adapter = struct {
         };
     }
 
-    /// `initStreaming` with the server's per-message plaintext bound.
+    /// `initStreaming` with the server's per-message wire and plaintext bound.
     pub fn initStreamingLimited(
         io: Io,
         handler_value: StreamingHandler,
@@ -275,10 +275,7 @@ pub const Adapter = struct {
         var outcome: Status = .{ .code = .internal, .message = @errorName(err) };
         var metadata: []const http.Header = &.{};
         switch (err) {
-            error.TooLarge => outcome = .{
-                .code = .resource_exhausted,
-                .message = "request message too large",
-            },
+            error.TooLarge => outcome = Errors.too_large,
             error.UnsupportedEncoding => {
                 outcome = .{ .code = .unimplemented, .message = "unknown grpc-encoding" };
                 metadata = &.{.{
@@ -338,6 +335,11 @@ pub const Errors = struct {
         .code = .internal,
         .message = "malformed request message",
     };
+    /// A message frame, or its plaintext, past `Options.message_limit`.
+    pub const too_large: Status = .{
+        .code = .resource_exhausted,
+        .message = "request message too large",
+    };
 };
 
 // ast-grep-ignore: public-struct-field-default -- options bag; defaults are the policy
@@ -349,7 +351,7 @@ pub const ReadinessOptions = struct {
     /// Maximum unread request bytes in streaming mode, including prefixes.
     /// Buffered mode applies this limit to the complete request body.
     body_bytes: usize = 64 * 1024,
-    /// The largest one request message may decode to, as in `Options`.
+    /// The per-message wire and plaintext bound, as in `Options`.
     message_limit: u32 = message.default_limit,
     read_buffer_bytes: usize = 16 * 1024,
     write_buffer_bytes: usize = 16 * 1024,
@@ -649,14 +651,17 @@ fn dispatch(
     // Every message the client sent, in wire order. The engine buffered the
     // whole body, so a client stream arrives complete; a unary handler that
     // wants exactly one checks for it itself.
-    var walker: message.Iterator = .init(exchange.request.body);
+    var walker: message.Iterator = .initLimited(exchange.request.body, message_limit);
     // Up to four messages ride the stack: the handler consumes the list
     // before this frame returns, so a unary call pays no arena bump for the
     // walk, and only a stream longer than four messages spills to the arena.
     var stack_messages: [4]Message = undefined;
     var request_messages: std.ArrayList(Message) = .initBuffer(&stack_messages);
     while (true) {
-        const next = walker.next() catch return answer(exchange, .empty(), Errors.malformed);
+        const next = walker.next() catch |err| return answer(exchange, .empty(), switch (err) {
+            error.TooLarge => Errors.too_large,
+            else => Errors.malformed,
+        });
         const found = next orelse break;
         if (codec) |active| {
             // An uncompressed frame under a named codec is allowed and passes
@@ -668,16 +673,17 @@ fn dispatch(
                 });
                 continue;
             }
-            const plain = exchange.arena.alloc(u8, message_limit) catch
-                return answer(exchange, .empty(), .{
+            const plain = decode.growing(
+                exchange.arena,
+                active,
+                found.bytes,
+                message_limit,
+            ) catch |err| switch (err) {
+                error.OutOfMemory => return answer(exchange, .empty(), .{
                     .code = .internal,
                     .message = "out of memory",
-                });
-            const decoded = active.decode(found.bytes, plain) catch |err| switch (err) {
-                error.BufferTooSmall => return answer(exchange, .empty(), .{
-                    .code = .resource_exhausted,
-                    .message = "request message too large",
                 }),
+                error.BufferTooSmall => return answer(exchange, .empty(), Errors.too_large),
                 error.DecodeFailed => return answer(exchange, .empty(), .{
                     .code = .internal,
                     .message = "compressed request message did not decode",
@@ -685,7 +691,7 @@ fn dispatch(
             };
             try request_messages.append(exchange.arena, .{
                 .compressed = false,
-                .bytes = plain[0..decoded],
+                .bytes = plain,
             });
         } else if (found.compressed) {
             return answer(exchange, .empty(), .{
@@ -1618,6 +1624,106 @@ test "a stream bounds a compressed message by the plaintext limit" {
     var stream: Stream = try .initLimited(testing.io, &exchange, 32);
     try testing.expectError(error.TooLarge, streamNextReady(&stream));
     try testing.expectError(error.TooLarge, stream.next());
+}
+
+fn gzipFrame(arena: Allocator, plaintext: []const u8, output: []u8) ![]u8 {
+    const wire = try arena.alloc(u8, compression.gzip.maxEncodedLen(plaintext.len));
+    const encoded = try compression.gzip.encode(plaintext, wire);
+    return message.write(output, wire[0..encoded], true);
+}
+
+test "buffered dispatch enforces message_limit on every uncompressed message" {
+    var arena: ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    var buffer: [64]u8 = undefined;
+    const first = try message.write(&buffer, "ok", false);
+    const second = try message.write(buffer[first.len..], "123456789", false);
+    var exchange = testExchange(arena.allocator(), .POST, &.{.{
+        .name = "content-type",
+        .value = "application/grpc",
+    }});
+    exchange.request.body = buffer[0 .. first.len + second.len];
+    const App = struct {
+        fn handle(called: *bool, _: Request, _: *Response) anyerror!void {
+            called.* = true;
+        }
+    };
+    var called = false;
+    try dispatch(testing.io, .init(&called, App.handle), &exchange, 8);
+
+    try testing.expect(!called);
+    const trailers: http.Headers = .{ .items = exchange.response.?.options.trailers };
+    try testing.expectEqualStrings("8", trailers.get("grpc-status").?);
+}
+
+test "buffered dispatch permits a message above the default when configured" {
+    var arena: ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const limit = message.default_limit + 1;
+    const plaintext = try arena.allocator().alloc(u8, limit);
+    @memset(plaintext, 'x');
+    const output = try arena.allocator().alloc(u8, message.prefix_len + limit);
+    var exchange = testExchange(arena.allocator(), .POST, &.{.{
+        .name = "content-type",
+        .value = "application/grpc",
+    }});
+    exchange.request.body = try message.write(output, plaintext, false);
+    const App = struct {
+        fn handle(called: *bool, request: Request, _: *Response) anyerror!void {
+            try testing.expectEqual(@as(usize, 1), request.messages.len);
+            try testing.expectEqual(@as(usize, limit), request.messages[0].bytes.len);
+            called.* = true;
+        }
+    };
+    var called = false;
+    try dispatch(testing.io, .init(&called, App.handle), &exchange, limit);
+    try testing.expect(called);
+    const trailers: http.Headers = .{ .items = exchange.response.?.options.trailers };
+    try testing.expectEqualStrings("0", trailers.get("grpc-status").?);
+}
+
+test "buffered dispatch shrinks a compressed plaintext buffer" {
+    var arena: ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const plaintext = "tiny compressed message";
+    var buffer: [128]u8 = undefined;
+    const framed = try gzipFrame(arena.allocator(), plaintext, &buffer);
+    var exchange = testExchange(arena.allocator(), .POST, &.{
+        .{ .name = "content-type", .value = "application/grpc" },
+        .{ .name = "grpc-encoding", .value = "gzip" },
+    });
+    exchange.request.body = framed;
+    const App = struct {
+        fn handle(called: *bool, request: Request, _: *Response) anyerror!void {
+            const found = request.messages[0].bytes;
+            try testing.expectEqualStrings(plaintext, found);
+            const guard = try request.arena.alloc(u8, 1);
+            try testing.expectEqual(@intFromPtr(found.ptr) + found.len, @intFromPtr(guard.ptr));
+            called.* = true;
+        }
+    };
+    var called = false;
+    try dispatch(testing.io, .init(&called, App.handle), &exchange, message.default_limit);
+    try testing.expect(called);
+}
+
+test "a stream shrinks a compressed plaintext buffer" {
+    var arena: ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const plaintext = "tiny compressed message";
+    var buffer: [128]u8 = undefined;
+    const framed = try gzipFrame(arena.allocator(), plaintext, &buffer);
+    var source: ByteSource = .{ .bytes = framed };
+    var exchange = testExchange(arena.allocator(), .POST, &.{.{
+        .name = "grpc-encoding",
+        .value = "gzip",
+    }});
+    exchange.request_body = source.source();
+    var stream: Stream = try .init(testing.io, &exchange);
+    const found = (try streamNextReady(&stream)) orelse return error.TestUnexpectedResult;
+    try testing.expectEqualStrings(plaintext, found.bytes);
+    const guard = try arena.allocator().alloc(u8, 1);
+    try testing.expectEqual(@intFromPtr(found.bytes.ptr) + found.bytes.len, @intFromPtr(guard.ptr));
 }
 
 test "an incremental stream rejects truncation invalid flags and oversized headers" {

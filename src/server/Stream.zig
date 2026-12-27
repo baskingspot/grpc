@@ -21,6 +21,7 @@ const compression = @import("../compression.zig");
 const message = @import("../message.zig");
 const status = @import("../status.zig");
 const timeout = @import("../timeout.zig");
+const decode = @import("decode.zig");
 
 const Stream = @This();
 
@@ -190,15 +191,20 @@ fn deliver(self: *Stream, header: message.Header) !message.Message {
         self.read_error = error.CompressedUnderIdentity;
         return error.CompressedUnderIdentity;
     };
-    const plain = try self.exchange.arena.alloc(u8, self.message_limit);
-    const decoded = active.decode(self.body.items, plain) catch |err| {
-        self.read_error = switch (err) {
-            error.BufferTooSmall => error.TooLarge,
-            error.DecodeFailed => error.DecodeFailed,
-        };
+    const plain = decode.growing(
+        self.exchange.arena,
+        active,
+        self.body.items,
+        self.message_limit,
+    ) catch |err| {
+        switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.BufferTooSmall => self.read_error = error.TooLarge,
+            error.DecodeFailed => self.read_error = error.DecodeFailed,
+        }
         return self.read_error.?;
     };
-    return .{ .compressed = false, .bytes = plain[0..decoded] };
+    return .{ .compressed = false, .bytes = plain };
 }
 
 pub fn begin(self: *Stream, headers: []const http.Header) !void {
