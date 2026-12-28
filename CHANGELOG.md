@@ -5,6 +5,13 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-28
+
+### Changed
+
+- The `http` and `tls` pins move to v0.9.1 and v0.12.0. `grpc_tls` consumers
+  get one copy each of `stdx`, `http`, `tls`, `crypto`, and `arch`.
+
 ## [0.4.0] - 2026-12-27
 
 ### Changed

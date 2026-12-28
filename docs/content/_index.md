@@ -30,7 +30,7 @@ The API is not frozen; a consumer pins a version. The [API reference](api/) docu
 ## Install
 
 ```sh
-zig fetch --save https://baskingspot.dev/grpc/v0.4.0.tar.gz
+zig fetch --save https://baskingspot.dev/grpc/v0.4.1.tar.gz
 ```
 
 Add the module in `build.zig`:
