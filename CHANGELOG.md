@@ -5,6 +5,12 @@ All notable changes to grpc are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `grpc_tls.ServeOptions.message_limit` and the readiness server's
+  `initLimited` and `initStreamingLimited` limit each request message on TLS
+  servers. Messages past the limit answer RESOURCE_EXHAUSTED.
+
 ## [0.4.1] - 2026-12-28
 
 ### Changed

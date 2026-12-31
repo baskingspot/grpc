@@ -149,13 +149,38 @@ pub const ReadinessServer = struct {
         handler: grpc.server.Handler,
         options: ServerOptions,
     ) !void {
+        return self.initLimited(
+            io,
+            bind_address,
+            handler,
+            options,
+            grpc.message.default_limit,
+        );
+    }
+
+    /// `init` with the per-message wire and plaintext bound.
+    /// `message_limit` bounds each request message, as in `grpc.server.Options`.
+    pub fn initLimited(
+        self: *ReadinessServer,
+        io: Io,
+        bind_address: Io.net.IpAddress,
+        handler: grpc.server.Handler,
+        options: ServerOptions,
+        message_limit: u32,
+    ) !void {
         var buffered = options;
         buffered.body_mode = .buffered;
-        return self.initAdapter(io, bind_address, .init(io, handler), buffered);
+        return self.initAdapter(
+            io,
+            bind_address,
+            .initLimited(io, handler, message_limit),
+            buffered,
+        );
     }
 
     /// Keep `self` at a stable address until `deinit`. `common.body_bytes`
-    /// caps unread input. `Stream.message_limit` bounds message assembly.
+    /// caps unread input. `Stream.message_limit` bounds message assembly;
+    /// `initStreamingLimited` sets that bound to `message_limit`.
     pub fn initStreaming(
         self: *ReadinessServer,
         io: Io,
@@ -163,9 +188,33 @@ pub const ReadinessServer = struct {
         handler: grpc.server.StreamingHandler,
         options: ServerOptions,
     ) !void {
+        return self.initStreamingLimited(
+            io,
+            bind_address,
+            handler,
+            options,
+            grpc.message.default_limit,
+        );
+    }
+
+    /// `initStreaming` with the per-message wire and plaintext bound.
+    /// `message_limit` bounds each request message, as in `grpc.server.Options`.
+    pub fn initStreamingLimited(
+        self: *ReadinessServer,
+        io: Io,
+        bind_address: Io.net.IpAddress,
+        handler: grpc.server.StreamingHandler,
+        options: ServerOptions,
+        message_limit: u32,
+    ) !void {
         var streaming = options;
         streaming.body_mode = .stream;
-        return self.initAdapter(io, bind_address, .initStreaming(io, handler), streaming);
+        return self.initAdapter(
+            io,
+            bind_address,
+            .initStreamingLimited(io, handler, message_limit),
+            streaming,
+        );
     }
 
     fn initAdapter(
@@ -212,11 +261,15 @@ pub const ServeOptions = struct {
     /// Signs CertificateVerify. The private key that produced it must outlive
     /// `serve`. Borrowed.
     signer: tls.signature.Signer,
-    /// The largest request body the engine buffers before the handler reads
-    /// it. The TLS transport decrypts on demand, so this bounds plaintext
-    /// assembly, not wire bytes.
+    /// Maximum unread request bytes in streaming mode, including prefixes.
+    /// Buffered mode applies this limit to the complete request body.
     body_bytes: usize = 64 * 1024,
     max_streams: u16 = 64,
+    /// The largest one request message may be on the wire or decode to.
+    /// `body_bytes` bounds unread input; this bounds each message and the
+    /// plaintext a compressed message may expand to. A message past it answers
+    /// RESOURCE_EXHAUSTED.
+    message_limit: u32 = grpc.message.default_limit,
 };
 
 /// Accept connections until an unrecoverable accept error. Each connection
@@ -231,7 +284,12 @@ pub fn serve(
     handler: grpc.server.Handler,
     options: ServeOptions,
 ) Io.net.Server.AcceptError!void {
-    return serveLoop(io, listener, grpc.server.Adapter.init(io, handler), options);
+    return serveLoop(
+        io,
+        listener,
+        grpc.server.Adapter.initLimited(io, handler, options.message_limit),
+        options,
+    );
 }
 
 /// The same loop with streaming handlers.
@@ -241,7 +299,12 @@ pub fn serveStreaming(
     handler: grpc.server.StreamingHandler,
     options: ServeOptions,
 ) Io.net.Server.AcceptError!void {
-    return serveLoop(io, listener, grpc.server.Adapter.initStreaming(io, handler), options);
+    return serveLoop(
+        io,
+        listener,
+        grpc.server.Adapter.initStreamingLimited(io, handler, options.message_limit),
+        options,
+    );
 }
 
 /// The accept loop behind `serve` and `serveStreaming`. A connection's own

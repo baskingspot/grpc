@@ -254,7 +254,10 @@ try grpc_tls.serveStreaming(io, &listener, handler, .{
 ```
 
 The chain, the signer, and the listener stay caller-owned; `serve` returns
-when the listener does.
+when the listener does. `ServeOptions.message_limit` bounds each request
+message, and `grpc_tls.ReadinessServer.initLimited` and
+`initStreamingLimited` set the same bound on the readiness servers. A message
+past the limit answers RESOURCE_EXHAUSTED.
 
 # Serving
 

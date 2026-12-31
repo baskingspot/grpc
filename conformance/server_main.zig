@@ -641,6 +641,244 @@ test "a failed TLS client initializer leaves its socket with the caller" {
     try testing.expectEqualStrings("kept", try reader.interface.take(4));
 }
 
+// The same test CA and leaf as `baskingspot/http`'s TLS tests. Not a
+// deployment identity. Valid from 2026-11-08 to 2036-11-05.
+const tls_test_ca_b64 =
+    "MIIBoTCCAUegAwIBAgIUYElwU9zW7k8K0l+/pLW0cooLRu4wCgYIKoZIzj0EAwIwHjEcMBoG" ++
+    "A1UEAwwTYmFza2luZ3Nwb3QgdGVzdCBDQTAeFw0yNjExMDgyMTI5MTJaFw0zNjExMDUyMTI5" ++
+    "MTJaMB4xHDAaBgNVBAMME2Jhc2tpbmdzcG90IHRlc3QgQ0EwWTATBgcqhkjOPQIBBggqhkjO" ++
+    "PQMBBwNCAAQ0i5xrrCogTXE8NieIB6Q7I6nEDRlhFy9+cBAdvE1N2bear/26RFwRfy85TCQQ" ++
+    "1pfy7joeEJ7OMs6S5HqmLZMfo2MwYTAdBgNVHQ4EFgQUXklNCmBTwvBUBxWWUG+P3HMlic0w" ++
+    "HwYDVR0jBBgwFoAUXklNCmBTwvBUBxWWUG+P3HMlic0wDwYDVR0TAQH/BAUwAwEB/zAOBgNV" ++
+    "HQ8BAf8EBAMCAQYwCgYIKoZIzj0EAwIDSAAwRQIgGhkKrs3Ti7XbyHnHAbXeGoxoBEavp5ye" ++
+    "DfHcnzBQxGUCIQDMLiQu6kV+FqRNS/inwPosu4qRRJe8Po7dHxEsMkDXhQ==";
+
+const tls_test_leaf_b64 =
+    "MIIB0DCCAXWgAwIBAgIUEDqD3Y5azscjzRoDRLEJpxijgyswCgYIKoZIzj0EAwIwHjEcMBoG" ++
+    "A1UEAwwTYmFza2luZ3Nwb3QgdGVzdCBDQTAeFw0yNjExMDgyMTI5MTJaFw0zNjExMDUyMTI5" ++
+    "MTJaMBsxGTAXBgNVBAMMEHp0bHMuc2VydmVyLnRlc3QwWTATBgcqhkjOPQIBBggqhkjOPQMB" ++
+    "BwNCAARRbBYdrnrz6oaIU2defGKr1Trlm1NL6+qqa+mmSG3AOiQoFD4BZtorlv1FBKDwgXZT" ++
+    "MNwzzEoU7QNmBOUbhuRto4GTMIGQMBsGA1UdEQQUMBKCEHp0bHMuc2VydmVyLnRlc3QwDAYD" ++
+    "VR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwEwYDVR0lBAwwCgYIKwYBBQUHAwEwHQYDVR0O" ++
+    "BBYEFP9OTNiyuMqZKCiKd4UydrqVCmfcMB8GA1UdIwQYMBaAFF5JTQpgU8LwVAcVllBvj9xz" ++
+    "JYnNMAoGCCqGSM49BAMCA0kAMEYCIQCtVJEtDQDDtmk6t6p5ahEhI7iA1Mipc7uY9z7DAd8B" ++
+    "5QIhAIBubxJiTeZbKG6jZxYpzFEvdksUhZRqUS6RzKkI7AVz";
+
+const tls_test_leaf_scalar_b64 = "CH5wDP96TpNJK4U/29zPZbad1B24GBkqcNqakuC0e1g=";
+const tls_test_ca_pem = "-----BEGIN CERTIFICATE-----\n" ++
+    tls_test_ca_b64 ++ "\n-----END CERTIFICATE-----\n";
+const tls_test_host = "ztls.server.test";
+const tls_test_now_sec: i64 = 1_798_761_600;
+
+fn tlsTestLeaf(buffer: []u8) ![]const u8 {
+    const len = try std.base64.standard.Decoder.calcSizeForSlice(tls_test_leaf_b64);
+    if (len > buffer.len) return error.BufferTooSmall;
+    try std.base64.standard.Decoder.decode(buffer[0..len], tls_test_leaf_b64);
+    return buffer[0..len];
+}
+
+fn tlsTestScalar() ![32]u8 {
+    var scalar: [32]u8 = undefined;
+    try std.base64.standard.Decoder.decode(&scalar, tls_test_leaf_scalar_b64);
+    return scalar;
+}
+
+fn tlsTestDeadline() !time.OptionalTimestamp {
+    const now: time.Timestamp = try .fromStd(Io.Clock.now(.awake, testing.io));
+    const deadline: time.OptionalTimestamp = try .init(
+        try now.add(time.Duration.fromSecondsComptime(5)),
+    );
+    return deadline;
+}
+
+fn tlsTestCall(address: Io.net.IpAddress, message: []const u8) !grpc.status.Code {
+    const socket = try address.connect(testing.io, .{ .mode = .stream });
+    var connection: grpc_tls.Connection = undefined;
+    connection.init(testing.allocator, testing.io, socket, .{
+        .trust = .{ .pem = tls_test_ca_pem },
+        .host_name = tls_test_host,
+        .now_sec = tls_test_now_sec,
+        .deadline = try tlsTestDeadline(),
+    }) catch |err| {
+        socket.close(testing.io);
+        return err;
+    };
+    defer connection.deinit();
+    var reply: [64]u8 = undefined;
+    const response = try connection.unary(.{
+        .authority = tls_test_host,
+        .service = "probe.Probe",
+        .method = "Ping",
+        .message = message,
+        .timeout = try .init(.fromSecondsComptime(5)),
+    }, &reply);
+    return response.status.code;
+}
+
+const TlsTestBuffered = struct {
+    fn handle(
+        _: *TlsTestBuffered,
+        _: grpc.server.Request,
+        response: *grpc.server.Response,
+    ) anyerror!void {
+        response.messages = &.{"ok"};
+    }
+};
+
+const TlsTestStreaming = struct {
+    fn handle(_: *TlsTestStreaming, stream: *grpc.server.Stream) !void {
+        const found = stream.next() catch |err| switch (err) {
+            // Do not arm the RPC deadline while waiting for the request body:
+            // http's direct TLS engine polls the raw socket before reading
+            // records already buffered by tls_std (baskingspot/http#86).
+            error.Pending => {
+                stream.exchange.waitForProgress();
+                return;
+            },
+            else => return err,
+        };
+        _ = found;
+        try stream.finish(grpc.status.Status.init(.ok), &.{}, &.{});
+    }
+};
+
+fn cancelTlsServe(io: Io, future: *Io.Future(Io.net.Server.AcceptError!void)) void {
+    future.cancel(io) catch |err| switch (err) {
+        error.Canceled => return,
+        else => @panic(@errorName(err)),
+    };
+}
+
+test "TLS serve enforces configured message_limit on both handler modes" {
+    const Mode = enum { buffered, streaming };
+    for ([_]Mode{ .buffered, .streaming }) |mode| {
+        var leaf_buffer: [512]u8 = undefined;
+        const leaf = try tlsTestLeaf(&leaf_buffer);
+        const scalar = try tlsTestScalar();
+        var key: tls.signature.PrivateKey = try .fromP256Scalar(&scalar);
+        defer key.deinit();
+
+        const address: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
+        var listener = try address.listen(testing.io, .{
+            .mode = .stream,
+            .reuse_address = true,
+        });
+        defer listener.deinit(testing.io);
+        var client_address = address;
+        client_address.setPort(listener.socket.address.getPort());
+
+        var buffered_app: TlsTestBuffered = .{};
+        var streaming_app: TlsTestStreaming = .{};
+        const options: grpc_tls.ServeOptions = .{
+            .allocator = testing.allocator,
+            .cert_chain = &.{leaf},
+            .signer = key.signer(),
+            .message_limit = 4,
+        };
+        const future: Io.Future(Io.net.Server.AcceptError!void) = switch (mode) {
+            .buffered => try testing.io.concurrent(grpc_tls.serve, .{
+                testing.io,
+                &listener,
+                grpc.server.Handler.init(&buffered_app, TlsTestBuffered.handle),
+                options,
+            }),
+            .streaming => try testing.io.concurrent(grpc_tls.serveStreaming, .{
+                testing.io,
+                &listener,
+                grpc.server.StreamingHandler.init(&streaming_app, TlsTestStreaming.handle),
+                options,
+            }),
+        };
+        var server_future = future;
+        defer cancelTlsServe(testing.io, &server_future);
+
+        try testing.expectEqual(
+            grpc.status.Code.ok,
+            try tlsTestCall(client_address, "1234"),
+        );
+        try testing.expectEqual(
+            grpc.status.Code.resource_exhausted,
+            try tlsTestCall(client_address, "12345"),
+        );
+        cancelTlsServe(testing.io, &server_future);
+    }
+}
+
+test "TLS readiness server enforces configured message_limit on both handler modes" {
+    const Mode = enum { buffered, streaming };
+    for ([_]Mode{ .buffered, .streaming }) |mode| {
+        var leaf_buffer: [512]u8 = undefined;
+        const leaf = try tlsTestLeaf(&leaf_buffer);
+        const scalar = try tlsTestScalar();
+        var key: tls.signature.PrivateKey = try .fromP256Scalar(&scalar);
+        defer key.deinit();
+
+        var buffered_app: TlsTestBuffered = .{};
+        var streaming_app: TlsTestStreaming = .{};
+        var server: grpc_tls.ReadinessServer = undefined;
+        const options: grpc_tls.ServerOptions = .{
+            .allocator = testing.allocator,
+            .max_connections = 4,
+            .transport = .{
+                .handshake = .{ .alpn_protocols = &.{"h2"} },
+                .cert_chain = &.{leaf},
+                .signer = key.signer(),
+            },
+        };
+        const bind: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
+        switch (mode) {
+            .buffered => try server.initLimited(
+                testing.io,
+                bind,
+                grpc.server.Handler.init(&buffered_app, TlsTestBuffered.handle),
+                options,
+                4,
+            ),
+            .streaming => try server.initStreamingLimited(
+                testing.io,
+                bind,
+                grpc.server.StreamingHandler.init(&streaming_app, TlsTestStreaming.handle),
+                options,
+                4,
+            ),
+        }
+        defer server.deinit();
+
+        const Runner = struct {
+            const Self = @This();
+
+            server: *grpc_tls.ReadinessServer,
+            result: ?anyerror = null,
+
+            fn run(self: *Self) void {
+                self.server.run() catch |err| {
+                    self.result = err;
+                };
+            }
+        };
+        var runner: Runner = .{ .server = &server };
+        const thread: std.Thread = try .spawn(.{}, Runner.run, .{&runner});
+        var joined = false;
+        defer if (!joined) {
+            server.requestStop();
+            thread.join();
+        };
+
+        try testing.expectEqual(
+            grpc.status.Code.ok,
+            try tlsTestCall(server.address(), "1234"),
+        );
+        try testing.expectEqual(
+            grpc.status.Code.resource_exhausted,
+            try tlsTestCall(server.address(), "12345"),
+        );
+        server.requestStop();
+        thread.join();
+        joined = true;
+        try testing.expect(runner.result == null);
+    }
+}
+
 test "the conformance codec accepts media type parameters and mixed case" {
     const supported = [_][]const u8{
         "application/grpc",
