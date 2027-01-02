@@ -265,6 +265,12 @@ pub const ServeOptions = struct {
     /// Buffered mode applies this limit to the complete request body.
     body_bytes: usize = 64 * 1024,
     max_streams: u16 = 64,
+    /// Bytes per connection for the HTTP/2 reader. Must be nonzero.
+    /// The TLS transport owns the record buffers and the writer.
+    read_buffer_bytes: u32 = 16 * 1024,
+    /// The HTTP/2 engine sets `session.role` to `.server` and uses the
+    /// top-level `max_streams` for both its slots and the session.
+    session: http.h2.session.Options = .{ .role = .server },
     /// The largest one request message may be on the wire or decode to.
     /// `body_bytes` bounds unread input; this bounds each message and the
     /// plaintext a compressed message may expand to. A message past it answers
@@ -373,10 +379,9 @@ fn serveConnection(
     const alpn = conn.selectedAlpn() orelse return error.NoAlpn;
     if (!mem.eql(u8, alpn, "h2")) return error.WrongAlpn;
 
-    const read_buffer = try options.allocator.alloc(u8, 16 * 1024);
+    const read_buffer = try options.allocator.alloc(u8, options.read_buffer_bytes);
     defer options.allocator.free(read_buffer);
-    // The TLS writer stages its own records; the engine needs one byte so the
-    // config is not empty.
+    // `serveIo` writes through the TLS writer, not the config buffer.
     var write_buffer: [1]u8 = undefined;
 
     var conn_adapter = adapter;
@@ -391,6 +396,7 @@ fn serveConnection(
             .write_buffer = &write_buffer,
             .wait_fd = .init(conn.socketHandle()),
             .max_streams = options.max_streams,
+            .session = options.session,
             .common = .{ .body_bytes = options.body_bytes },
             .body_mode = switch (adapter.handler) {
                 .buffered => .buffered,

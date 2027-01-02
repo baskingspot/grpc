@@ -692,17 +692,29 @@ fn tlsTestDeadline() !time.OptionalTimestamp {
 }
 
 fn tlsTestCall(address: Io.net.IpAddress, message: []const u8) !grpc.status.Code {
-    const socket = try address.connect(testing.io, .{ .mode = .stream });
-    var connection: grpc_tls.Connection = undefined;
-    connection.init(testing.allocator, testing.io, socket, .{
-        .trust = .{ .pem = tls_test_ca_pem },
-        .host_name = tls_test_host,
-        .now_sec = tls_test_now_sec,
-        .deadline = try tlsTestDeadline(),
-    }) catch |err| {
-        socket.close(testing.io);
-        return err;
-    };
+    return (try testServerCall(grpc_tls.Connection, address, message)).code;
+}
+
+fn testServerCall(
+    comptime Connection: type,
+    address: Io.net.IpAddress,
+    message: []const u8,
+) !struct { code: grpc.status.Code, settings: http.h2.settings.Values } {
+    var connection: Connection = undefined;
+    {
+        const socket = try address.connect(testing.io, .{ .mode = .stream });
+        errdefer socket.close(testing.io);
+        if (Connection == grpc_tls.Connection) {
+            try connection.init(testing.allocator, testing.io, socket, .{
+                .trust = .{ .pem = tls_test_ca_pem },
+                .host_name = tls_test_host,
+                .now_sec = tls_test_now_sec,
+                .deadline = try tlsTestDeadline(),
+            });
+        } else {
+            try connection.init(testing.allocator, testing.io, socket);
+        }
+    }
     defer connection.deinit();
     var reply: [64]u8 = undefined;
     const response = try connection.unary(.{
@@ -712,7 +724,8 @@ fn tlsTestCall(address: Io.net.IpAddress, message: []const u8) !grpc.status.Code
         .message = message,
         .timeout = try .init(.fromSecondsComptime(5)),
     }, &reply);
-    return response.status.code;
+    const client = if (Connection == grpc_tls.Connection) &connection.client else &connection;
+    return .{ .code = response.status.code, .settings = client.conn.session.remote };
 }
 
 const TlsTestBuffered = struct {
@@ -742,11 +755,106 @@ const TlsTestStreaming = struct {
     }
 };
 
-fn cancelTlsServe(io: Io, future: *Io.Future(Io.net.Server.AcceptError!void)) void {
+fn cancelTestServe(io: Io, future: *Io.Future(Io.net.Server.AcceptError!void)) void {
     future.cancel(io) catch |err| switch (err) {
         error.Canceled => return,
         else => @panic(@errorName(err)),
     };
+}
+
+// One connection per probe. The transport allocates its buffers before HTTP/2
+// allocates the session. A successful RPC alone cannot detect a hardcoded size.
+const BufferProbe = struct {
+    sizes: [2]u32,
+    count: u8,
+
+    const init: BufferProbe = .{ .sizes = .{ 0, 0 }, .count = 0 };
+
+    fn allocator(self: *BufferProbe) Allocator {
+        return .{ .ptr = self, .vtable = &.{
+            .alloc = record,
+            .resize = Allocator.noResize,
+            .remap = Allocator.noRemap,
+            .free = free,
+        } };
+    }
+
+    fn record(raw: *anyopaque, len: usize, alignment: mem.Alignment, ra: usize) ?[*]u8 {
+        const self: *BufferProbe = @ptrCast(@alignCast(raw));
+        if (self.count < self.sizes.len) {
+            self.sizes[self.count] = @intCast(len);
+            self.count += 1;
+        }
+        return testing.allocator.rawAlloc(len, alignment, ra);
+    }
+
+    fn free(_: *anyopaque, bytes: []u8, alignment: mem.Alignment, ra: usize) void {
+        testing.allocator.rawFree(bytes, alignment, ra);
+    }
+};
+
+fn expectDirectOptions(comptime serve: anytype, handler: anytype, options: anytype) !void {
+    const secure = @TypeOf(options) == grpc_tls.ServeOptions;
+    const Connection = if (secure) grpc_tls.Connection else grpc.Client;
+    const address: Io.net.IpAddress = try .parseLiteral("127.0.0.1:0");
+    var listener = try address.listen(testing.io, .{ .mode = .stream });
+    defer listener.deinit(testing.io);
+
+    var probe: BufferProbe = .init;
+    var config = options;
+    config.allocator = probe.allocator();
+    const reply = blk: {
+        var task = try testing.io.concurrent(serve, .{ testing.io, &listener, handler, config });
+        defer cancelTestServe(testing.io, &task);
+        break :blk try testServerCall(Connection, listener.socket.address, "ping");
+    };
+    try testing.expectEqual(grpc.status.Code.ok, reply.code);
+    try testing.expectEqual(options.read_buffer_bytes, probe.sizes[0]);
+    if (!secure) try testing.expectEqual(options.write_buffer_bytes, probe.sizes[1]);
+    const remote = reply.settings;
+    try testing.expectEqual(@as(?u32, options.max_streams), remote.max_concurrent_streams);
+    try testing.expectEqual(options.session.max_header_list_size, remote.max_header_list_size);
+    try testing.expectEqual(options.session.initial_window_size, remote.initial_window_size);
+}
+
+test "direct servers use the requested buffers and advertise HTTP/2 session limits" {
+    var leaf_buffer: [512]u8 = undefined;
+    const leaf = try tlsTestLeaf(&leaf_buffer);
+    const scalar = try tlsTestScalar();
+    var key: tls.signature.PrivateKey = try .fromP256Scalar(&scalar);
+    defer key.deinit();
+
+    var buffered_app: TlsTestBuffered = .{};
+    var streaming_app: TlsTestStreaming = .{};
+    const buffered: grpc.server.Handler = .init(&buffered_app, TlsTestBuffered.handle);
+    const streaming: grpc.server.StreamingHandler = .init(&streaming_app, TlsTestStreaming.handle);
+    const plain: grpc.server.Options = .{ .allocator = testing.allocator };
+    const secure: grpc_tls.ServeOptions = .{
+        .allocator = testing.allocator,
+        .cert_chain = &.{leaf},
+        .signer = key.signer(),
+    };
+    inline for (.{ plain, secure }) |defaults| {
+        const is_tls = @TypeOf(defaults) == grpc_tls.ServeOptions;
+        const server = if (is_tls) grpc_tls else grpc.server;
+        try testing.expectEqual(16 * 1024, defaults.read_buffer_bytes);
+        if (!is_tls) try testing.expectEqual(16 * 1024, defaults.write_buffer_bytes);
+        const session: http.h2.session.Options = .{ .role = .server };
+        try testing.expectEqualDeep(session, defaults.session);
+        try testing.expectEqual(64, defaults.max_streams);
+
+        var options = defaults;
+        options.read_buffer_bytes = 17;
+        if (!is_tls) options.write_buffer_bytes = 31;
+        options.max_streams = 7;
+        options.session = .{
+            .role = .server,
+            .max_header_list_size = 8192,
+            .initial_window_size = 32 * 1024,
+        };
+        try expectDirectOptions(server.serve, buffered, options);
+        try expectDirectOptions(server.serveStreaming, streaming, options);
+    }
 }
 
 test "TLS serve enforces configured message_limit on both handler modes" {
@@ -790,7 +898,7 @@ test "TLS serve enforces configured message_limit on both handler modes" {
             }),
         };
         var server_future = future;
-        defer cancelTlsServe(testing.io, &server_future);
+        defer cancelTestServe(testing.io, &server_future);
 
         try testing.expectEqual(
             grpc.status.Code.ok,
@@ -800,7 +908,7 @@ test "TLS serve enforces configured message_limit on both handler modes" {
             grpc.status.Code.resource_exhausted,
             try tlsTestCall(client_address, "12345"),
         );
-        cancelTlsServe(testing.io, &server_future);
+        cancelTestServe(testing.io, &server_future);
     }
 }
 

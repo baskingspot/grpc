@@ -7,6 +7,7 @@ All notable changes to grpc are recorded here. The format follows
 
 ### Added
 
+- `grpc.server.Options` and `grpc_tls.ServeOptions` accept `read_buffer_bytes` and HTTP/2 `session` options. Plaintext servers also accept `write_buffer_bytes`.
 - `grpc_tls.ServeOptions.message_limit` and the readiness server's
   `initLimited` and `initStreamingLimited` limit each request message on TLS
   servers. Messages past the limit answer RESOURCE_EXHAUSTED.

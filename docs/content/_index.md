@@ -277,6 +277,16 @@ try grpc.server.serve(io, &listener, handler, .{
 `serveConnection` serves one already-accepted socket. `serveStreaming` runs
 the same loop with a `StreamingHandler`.
 
+`read_buffer_bytes` defaults to 16 KiB per connection in `grpc.server.Options`
+and `grpc_tls.ServeOptions`. Plaintext servers also accept `write_buffer_bytes`,
+with the same default. Both sizes must be nonzero. TLS uses its own writer.
+
+Both servers pass `session` to HTTP/2. For example,
+`.session = .{ .role = .server, .max_header_list_size = 8192 }` sets an
+8 KiB limit on the decoded headers. The engine forces the server role.
+The top-level `max_streams` sets both the slot count and the stream limit,
+regardless of `session.max_streams`.
+
 `server.Handler` is the buffered convenience: the whole request is in
 memory before the handler runs, which fits unary, client-stream,
 server-stream, and half-duplex calls.
